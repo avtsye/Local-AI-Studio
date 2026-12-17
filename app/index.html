@@ -23,16 +23,18 @@ button.secondary{background:#e8edf4;color:#243448}button:disabled{opacity:.5;cur
 .chatlog{background:#f7f9fb;border-radius:9px;padding:10px;min-height:80px;max-height:260px;overflow:auto;white-space:pre-wrap;line-height:1.6}
 .chatline{padding:8px;border-bottom:1px solid #e5eaf0}.chatline b{display:block;font-size:12px;color:#52657d}
 footer{font-size:12px;color:#748094;padding:12px 2px}
+.nav{display:flex;gap:8px;flex-wrap:wrap;background:#fff;border:1px solid #e1e6ed;border-radius:12px;padding:9px;margin:0 0 14px;position:sticky;top:8px;z-index:5;box-shadow:0 3px 12px rgba(20,35,55,.06)}.nav a{color:#24466d;text-decoration:none;font-size:13px;font-weight:600;padding:8px 10px;border-radius:7px}.nav a:hover{background:#edf3fa}.card{scroll-margin-top:90px}
 @media(max-width:600px){.shell{padding:12px}header{padding:18px}}
 </style></head>
 <body><main class="shell">
 <header><h1>Local AI Studio</h1><p>סביבת עבודה מקומית לניהול נתונים, אימון ניסיוני ושיחה עם מודלי שפה בעברית.</p><p style="margin-top:9px"><span class="pill">localhost בלבד</span> <span class="pill">ללא שירותי ענן</span> <span class="pill">עברית RTL</span></p></header>
-<section class="grid">
+<nav class="nav" aria-label="ניווט ראשי"><a href="#overview">סקירה</a><a href="#data">נתונים</a><a href="#crawler">איסוף אתרים</a><a href="#training">אימון</a><a href="#models">מודלים</a><a href="#chat">שיחה</a><a href="#evaluation">בדיקות</a></nav>
+<section class="grid" id="overview">
 <div class="card"><h2>מצב המערכת</h2><div class="metric" id="state">בודק…</div><div class="muted" id="sysinfo"></div></div>
 <div class="card"><h2>מאגר נתונים</h2><div class="metric" id="files">—</div><div class="muted" id="chars">מסמכים ותווים</div></div>
 <div class="card"><h2>סביבת אימון</h2><div class="metric" id="torch">בודק…</div><div class="muted" id="memory"></div><div class="muted" id="dependencyDetails"></div></div>
 </section>
-<section class="grid">
+<section class="grid" id="data">
 <div class="card">
 <h2>1. הוספת נתונים</h2><p class="muted">ייבוא קובצי TXT, CSV או JSONL מהמחשב. העיבוד מתבצע מקומית.</p>
 <label for="file">בחירת קובץ</label><input id="file" type="file" accept=".txt,.csv,.jsonl,text/plain,text/csv,application/json">
@@ -49,7 +51,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <h3>מסמכים שנשמרו</h3><div id="datasetList" class="muted">טוען…</div>
 </div>
 </section>
-<section class="grid">
+<section class="grid" id="crawler">
 <div class="card">
 <h2>איסוף טקסט מאתר</h2>
 <p class="notice">המערכת פועלת מקומית. רק לחיצה מפורשת על כפתור הסריקה תיצור חיבור לאתר שתבחר. הסריקה מכבדת robots.txt, מוגבלת לאותו מתחם, ומוגבלת במספר עמודים ובעומק.</p>
@@ -65,7 +67,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <p class="muted">הסריקה אינה עוקפת התחברות, חסימות או robots.txt. יש לסרוק רק תוכן שמותר לך להשתמש בו.</p>
 </div>
 </section>
-<section class="grid">
+<section class="grid" id="training">
 <div class="card">
 <h2>3. אימון Scratch</h2><p class="muted">אימון Transformer זעיר חדש ממשקולות אקראיות, באמצעות tokenizer עברי מסוג BPE. מיועד לניסוי טכני בלבד.</p>
 <label for="modelName">שם המודל</label><input id="modelName" value="hebrew-scratch">
@@ -84,7 +86,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <div class="notice" style="margin-top:12px">מודלים חיצוניים בפורמט Hugging Face Transformers ניתנים לגילוי ולהרצה מקומית: העתק תיקיית מודל שלמה אל models/pretrained/שם-המודל. נדרשות חבילות Transformers תואמות שהותקנו מראש. ניתן לבצע Fine-tuning ניסיוני באמצעות LoRA במודלים שבהם מזוהות שכבות מתאימות.</div>
 </div>
 </section>
-<section class="grid">
+<section class="grid" id="models">
 <div class="card">
 <h2>Fine-tuning למודל חיצוני (LoRA)</h2><p class="muted">בחר מודל Transformers מקומי וקובצי JSONL הכוללים messages. המערכת תאמן מתאם SFT, כאשר חישוב השגיאה נעשה על תשובות assistant בלבד.</p>
 <label for="loraBaseModel">מודל בסיס מקומי</label><select id="loraBaseModel"><option value="">בחר מודל חיצוני</option></select>
@@ -100,7 +102,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <h2>6. מודלים שנוצרו</h2><div id="modelList" class="muted">טוען…</div>
 </div>
 </section>
-<section class="card" style="margin-bottom:14px">
+<section class="card" id="chat" style="margin-bottom:14px">
 <h2>7. שיחה עם מודל מקומי</h2><p class="muted">בחר מודל, קבע אורך וסגנון תשובה, ונהל שיחה עם שמירת ההקשר האחרון. מודל זעיר שאומן על מעט נתונים אינו עוזר שיחה איכותי.</p>
 <label for="chatModel">מודל</label><select id="chatModel"><option value="">בחר מודל</option></select>
 <label for="conversationSelect">שיחה שמורה</label><select id="conversationSelect"><option value="">שיחה חדשה</option></select>
@@ -112,7 +114,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <label for="message">הודעה</label><textarea id="message" style="min-height:75px" placeholder="כתוב הודעה..."></textarea>
 <button id="sendBtn">שליחת הודעה למודל</button><p id="chatNotice" class="muted"></p>
 </section>
-<section class="grid">
+<section class="grid" id="evaluation">
 <div class="card">
 <h2>8. מעבדת בדיקות מודלים</h2>
 <p class="muted">בדיקה מקומית של שאלות בעברית מול מודל נבחר. קובץ הבדיקה הוא JSONL ובכל שורה נדרש prompt; אפשר להוסיף expected להשוואה בסיסית.</p>
@@ -140,7 +142,7 @@ async function api(path,body){const r=await fetch(path,body?{method:'POST',heade
 function addChat(who,txt){const line=document.createElement('div');line.className='chatline';const b=document.createElement('b');b.textContent=who;const span=document.createElement('span');span.textContent=txt;line.append(b,span);$('chatlog').append(line);$('chatlog').scrollTop=$('chatlog').scrollHeight;return span}
 async function refresh(){
  try{
- const s=await api('/api/status');$('state').textContent='פעיל';$('sysinfo').textContent='Python '+s.python+' · גרסה '+s.app_version;
+ const s=await api('/api/status');$('state').textContent='פעיל';$('sysinfo').textContent='Python '+s.python+' · '+(s.hardware?.processor||'מעבד לא ידוע')+' · דיסק פנוי '+(s.hardware?.disk_free_mb?.toLocaleString('he-IL')||'—')+'MB';
  $('files').textContent=s.dataset_files;$('chars').textContent=s.dataset_characters.toLocaleString('he-IL')+' תווים';
  $('torch').textContent=s.torch.available?'PyTorch זמין':'PyTorch חסר';const dep=s.external_dependencies||{};$('dependencyDetails').textContent='Scratch: '+(dep.scratch_ready?'מוכן':'חסר PyTorch')+' · מודלים חיצוניים: '+(dep.external_inference_ready?'מוכן':'חסרות חבילות')+' · LoRA: '+(dep.lora_ready?'מוכן':'חסרות חבילות');$('memory').textContent=s.memory.total_mb?'זיכרון RAM: '+s.memory.available_mb+'MB פנויים מתוך '+s.memory.total_mb+'MB':'מידע זיכרון אינו זמין';
  const d=await api('/api/datasets');$('datasetList').replaceChildren();
@@ -162,7 +164,7 @@ $('trainBtn').onclick=()=>startTraining(false);$('ftBtn').onclick=()=>startTrain
 $('resumeModel').onchange=async()=>{try{const m=await api('/api/models');const x=m.items.find(v=>v.model_id===$('resumeModel').value);if(x&&x.config){$('width').value=x.config.embedding_dim;$('block').value=x.config.block_size;$('layers').value=x.config.layers}}catch(e){$('trainStatus').textContent=e.message}};
 async function poll(){await refresh();try{const t=await api('/api/training');if(t.running)setTimeout(poll,2500)}catch(e){}}
 async function pollCrawl(){try{const state=await api('/api/crawl');$('crawlStatus').textContent=state.message;if(state.dataset){$('crawlResult').textContent='נשמר קובץ: '+state.dataset+' · עמודים שנשמרו: '+state.pages+' · עמודים שדולגו: '+(state.skipped||0);await refresh()}if(state.running)setTimeout(pollCrawl,2500)}catch(e){$('crawlStatus').textContent=e.message}}
-async function pollEvaluation(){try{const state=await api('/api/evaluation');$('evalStatus').textContent=state.message;if(state.summary){$('evalSummary').style.display='block';$('evalSummary').textContent='דוגמאות: '+state.summary.examples+' · זמן ממוצע: '+state.summary.average_seconds+' שניות · Exact Match: '+(state.summary.exact_match_rate==null?'לא חושב':(state.summary.exact_match_rate*100).toFixed(1)+'%')+' · Character F1: '+(state.summary.average_character_f1==null?'לא חושב':state.summary.average_character_f1);}$('evalReports').textContent=state.reports&&state.reports.length?state.reports.join('\\n'):'אין דוחות עדיין.';if(state.running)setTimeout(pollEvaluation,2500)}catch(e){$('evalStatus').textContent=e.message}}
+async function pollEvaluation(){try{const state=await api('/api/evaluation');$('evalStatus').textContent=state.message;if(state.summary){$('evalSummary').style.display='block';$('evalSummary').textContent='דוגמאות: '+state.summary.examples+' · זמן ממוצע: '+state.summary.average_seconds+' שניות · Exact Match: '+(state.summary.exact_match_rate==null?'לא חושב':(state.summary.exact_match_rate*100).toFixed(1)+'%')+' · Character F1: '+(state.summary.average_character_f1==null?'לא חושב':state.summary.average_character_f1);}$('evalReports').textContent=state.reports&&state.reports.length?state.reports.join(' · '):'אין דוחות עדיין.';if(state.running)setTimeout(pollEvaluation,2500)}catch(e){$('evalStatus').textContent=e.message}}
 async function loadConversations(){const model_id=$('chatModel').value;if(!model_id)return;try{const result=await api('/api/conversations?model_id='+encodeURIComponent(model_id));const select=$('conversationSelect');select.replaceChildren(new Option('בחר שיחה',''));result.items.forEach(item=>select.add(new Option((item.preview||'שיחה')+' · '+item.updated,item.conversation_id)));if(result.items.some(item=>item.conversation_id===activeConversationId))select.value=activeConversationId;else if(result.items.length){activeConversationId=result.items[0].conversation_id;select.value=activeConversationId}else{activeConversationId='default'}await loadChatHistory()}catch(e){$('chatNotice').textContent=e.message}}
 async function loadChatHistory(){const model_id=$('chatModel').value;if(!model_id)return;try{const h=await api('/api/chat-history?model_id='+encodeURIComponent(model_id)+'&conversation_id='+encodeURIComponent(activeConversationId));$('chatlog').replaceChildren();if(!h.items.length){$('chatlog').textContent='אין עדיין הודעות בשיחה זו.';return}h.items.forEach(x=>addChat(x.role==='user'?'אתה':'המודל',x.content))}catch(e){$('chatNotice').textContent=e.message}}
 $('chatModel').onchange=()=>{activeConversationId='default';loadConversations()};
