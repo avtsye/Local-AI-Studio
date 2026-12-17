@@ -327,6 +327,31 @@ def train_lora_sft(model_id, dataset_paths, adapter_name, steps=100, sequence_le
     seq = min(max(int(sequence_length), 32), 128)
     eos = tokenizer.eos_token_id
     def encode_conversation(messages):
+        # Prefer the model's own chat template and its assistant-token mask.
+        # Some older/custom templates do not expose generation spans; those use
+        # the explicit role-prefix fallback below.
+        if getattr(tokenizer, "chat_template", None):
+            try:
+                packed = tokenizer.apply_chat_template(
+                    messages, tokenize=True, add_generation_prompt=False,
+                    return_dict=True, return_assistant_tokens_mask=True
+                )
+                ids = packed["input_ids"]
+                assistant_mask = packed.get("assistant_masks")
+                if hasattr(ids, "tolist"):
+                    ids = ids.tolist()
+                if hasattr(assistant_mask, "tolist"):
+                    assistant_mask = assistant_mask.tolist()
+                if ids and isinstance(ids[0], list):
+                    ids = ids[0]
+                if assistant_mask and isinstance(assistant_mask[0], list):
+                    assistant_mask = assistant_mask[0]
+                if assistant_mask and len(ids) == len(assistant_mask) and any(assistant_mask):
+                    labels = [int(token) if bool(is_assistant) else -100
+                              for token, is_assistant in zip(ids, assistant_mask)]
+                    return list(ids), labels
+            except Exception:
+                pass
         ids, labels = [], []
         for msg in messages:
             role = msg["role"]
