@@ -76,7 +76,10 @@ def estimate_scratch_memory_mb(vocab_size, embedding_dim, block_size, layers, ba
     vocab, width, block, depth, batch = values
     # Parameters and gradients are only a lower-bound component. Activations,
     # optimizer state, Python, and PyTorch add overhead.
-    parameters = vocab * width * 2 + block * width + depth * (12 * width * width) + vocab * width
-    parameter_bytes = parameters * 4
-    activation_bytes = batch * block * width * (depth * 8 + 8) * 4
-    return round((parameter_bytes * 3 + activation_bytes) / (1024 * 1024), 1)
+    parameters = vocab * width * 3 + block * width + depth * (12 * width * width)
+    # Weights, gradients, and two Adam moments; plus activations and logits.
+    parameter_bytes = parameters * 16
+    activation_bytes = batch * block * width * (depth * 16 + 16) * 4
+    logits_bytes = batch * block * vocab * 4
+    # Python/PyTorch runtime overhead is substantial relative to a tiny model.
+    return round(512 + (parameter_bytes + activation_bytes + logits_bytes) * 1.5 / (1024 * 1024), 1)
