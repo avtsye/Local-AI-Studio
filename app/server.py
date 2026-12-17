@@ -189,7 +189,12 @@ def _dataset_records(path):
             except json.JSONDecodeError as exc:
                 raise ValueError(f"שגיאת JSONL בשורה {line_no} בקובץ {path.name}: {exc.msg}")
             if isinstance(item, dict):
-                source = str(item.get("source_url") or item.get("source_id") or path.name)
+                source_value = item.get("source_id") or item.get("source_url") or path.name
+                source = str(source_value)
+                if item.get("source_url") and not item.get("source_id"):
+                    parsed_source = urllib.parse.urlsplit(source)
+                    if parsed_source.scheme and parsed_source.netloc:
+                        source = parsed_source.scheme + "://" + parsed_source.netloc
                 messages = item.get("messages")
                 if isinstance(messages, list):
                     turns = []
