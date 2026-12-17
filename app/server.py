@@ -226,11 +226,14 @@ def lora_worker(config):
         corpus_path = PROCESSED / "corpus.txt"
         if not corpus_path.exists():
             prepare_corpus()
+        def progress(step, total, loss):
+            with TRAIN_LOCK:
+                TRAIN_STATE.update({"step": step, "max_steps": total, "loss": round(loss, 6), "message": f"אימון LoRA: צעד {step} מתוך {total}"})
         result = external_runtime.train_lora(
             str(config.get("base_model", "")), corpus_path,
             str(config.get("adapter_name", "hebrew-lora")),
             config.get("max_steps", 100), config.get("sequence_length", 96),
-            config.get("rank", 4), STOP_EVENT
+            config.get("rank", 4), STOP_EVENT, progress
         )
         with TRAIN_LOCK:
             stopped = STOP_EVENT.is_set()
