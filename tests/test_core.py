@@ -22,6 +22,12 @@ class CoreTests(unittest.TestCase):
     def test_jsonl_extraction(self):
         text = server.extract_text('{"text":"שלום"}\n{"content":"עולם"}', "jsonl")
         self.assertEqual(text, "שלום\nעולם")
+    def test_jsonl_extracts_multi_turn_messages(self):
+        raw = json.dumps({"messages": [{"role": "user", "content": "שלום"}, {"role": "assistant", "content": "שלום וברכה"}]}, ensure_ascii=False)
+        text = server.extract_text(raw, "jsonl")
+        self.assertIn("user: שלום", text)
+        self.assertIn("assistant: שלום וברכה", text)
+
     def test_bad_jsonl_reports_line(self):
         with self.assertRaisesRegex(ValueError, "שורה 2"):
             server.extract_text('{"text":"ok"}\nnot-json', "jsonl")
