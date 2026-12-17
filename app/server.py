@@ -549,7 +549,10 @@ class Handler(BaseHTTPRequestHandler):
             for p in model_dirs():
                 meta=p/"model.json"
                 if meta.exists():
-                    try: items.append(json.loads(meta.read_text(encoding="utf-8")))
+                    try:
+                        item = json.loads(meta.read_text(encoding="utf-8"))
+                        item["integrity"] = "sha256" if (p / "manifest.json").is_file() else "legacy"
+                        items.append(item)
                     except Exception: pass
             items.extend(external_runtime.list_models())
             self.send_json(200, {"items":items})
