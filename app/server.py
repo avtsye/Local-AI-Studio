@@ -629,11 +629,19 @@ class Handler(BaseHTTPRequestHandler):
                 result=prepare_corpus()
                 self.send_json(200,{"success":True,**result})
             elif path == "/api/train":
+                if get_torch() is None: raise ValueError("PyTorch אינו מותקן. הוסף את חבילות ההתקנה המתאימות לתיקיית offline_packages והתקן אותן מקומית.")
+                estimate = diagnostics.estimate_scratch_memory_mb(
+                    512, min(max(int(body.get("embedding_dim", 64)), 32), 128),
+                    min(max(int(body.get("block_size", 64)), 16), 128),
+                    min(max(int(body.get("layers", 2)), 1), 3),
+                    min(max(int(body.get("batch_size", 4)), 1), 16)
+                )
+                available_memory = diagnostics.collect(ROOT)["memory_available_mb"]
+                memory_warning = bool(available_memory is not None and estimate > available_memory * 0.75)
                 with TRAIN_LOCK:
                     if TRAIN_STATE["running"]: raise ValueError("כבר מתבצע אימון.")
-                    if get_torch() is None: raise ValueError("PyTorch אינו מותקן. הוסף את חבילות ההתקנה המתאימות לתיקיית offline_packages והתקן אותן מקומית.")
                     STOP_EVENT.clear()
-                    TRAIN_STATE.update({"running":True,"status":"running","message":"מכין אימון…","step":0,"max_steps":min(max(int(body.get("max_steps",100)),10),2000),"loss":None,"validation_loss":None,"perplexity":None,"model_id":None})
+                    TRAIN_STATE.update({"running":True,"status":"running","message":"מכין אימון…","step":0,"max_steps":min(max(int(body.get("max_steps",100)),10),2000),"loss":None,"validation_loss":None,"perplexity":None,"model_id":None,"memory_estimate_mb":estimate,"memory_warning":memory_warning})
                 threading.Thread(target=train_worker,args=(body,),daemon=True).start()
                 self.send_json(202,{"started":True,"message":"האימון התחיל ברקע."})
             elif path == "/api/crawl":
