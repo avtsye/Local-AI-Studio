@@ -10,7 +10,8 @@ DATASETS = ROOT / "data" / "datasets"
 PROCESSED = ROOT / "data" / "processed"
 MODELS = ROOT / "models"
 LOGS = ROOT / "logs"
-for folder in (DATASETS, PROCESSED, MODELS, LOGS):
+CHATS = ROOT / "chats"
+for folder in (DATASETS, PROCESSED, MODELS, LOGS, CHATS):
     folder.mkdir(parents=True, exist_ok=True)
 HOST, PORT = "127.0.0.1", 8765
 INDEX = ROOT / "app" / "index.html"
@@ -76,7 +77,7 @@ def status_payload():
     except Exception:
         memory = {"available_mb": None, "total_mb": None}
     return {
-        "app_version": "0.5.0", "python": sys.version.split()[0],
+        "app_version": "0.6.0", "python": sys.version.split()[0],
         "host": HOST, "port": PORT, "offline_mode": True,
         "dataset_files": len(files), "dataset_characters": total_chars,
         "torch": {"available": torch is not None, "version": getattr(torch, "__version__", None) if torch else None},
@@ -255,9 +256,9 @@ def load_model(model_id):
     model.eval()
     return torch, model, tokenizer, vocab, block
 
-def generate(model_id, prompt, max_tokens=160):
+def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
     if str(model_id).startswith("external-"):
-        return external_runtime.generate(model_id, prompt, max_tokens)
+        return external_runtime.generate(model_id, prompt, max_tokens, temperature, top_p)
     torch, model, tokenizer, vocab, block = load_model(model_id)
     if tokenizer:
         ids = bpe.encode(prompt, tokenizer)
@@ -271,14 +272,20 @@ def generate(model_id, prompt, max_tokens=160):
         for _ in range(min(max(int(max_tokens), 1), 300)):
             idx = torch.tensor([result[-block:]], dtype=torch.long)
             logits = model(idx)
-            probs = torch.softmax(logits[0, -1, :], dim=-1)
+            temp = min(max(float(temperature), 0.1), 2.0)
+            probs = torch.softmax(logits[0, -1, :] / temp, dim=-1)
+            cutoff = min(max(float(top_p), 0.05), 1.0)
+            sorted_probs, sorted_ids = torch.sort(probs, descending=True)
+            remove = torch.cumsum(sorted_probs, dim=-1) - sorted_probs > cutoff
+            probs[sorted_ids[remove]] = 0
+            probs = probs / probs.sum()
             next_id = int(torch.multinomial(probs, num_samples=1).item())
             result.append(next_id)
     generated_ids = result[len(ids):]
     return bpe.decode(generated_ids, tokenizer) if tokenizer else "".join(vocab[i] for i in generated_ids)
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "LocalAIStudio/0.5"
+    server_version = "LocalAIStudio/0.6"
     def log_message(self, fmt, *args):
         with (LOGS / "server.log").open("a", encoding="utf-8") as f:
             f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} {fmt % args}\n")
@@ -337,6 +344,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"dependencies": external_runtime.dependencies(), "models": external_runtime.list_models(), "directory": str(external_runtime.PRETRAINED.relative_to(ROOT))})
         elif path == "/api/training":
             self.send_json(200, dict(TRAIN_STATE))
+        elif path == "/api/chat-history":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            model_id = safe_name(query.get("model_id", [""])[0])
+            history_file = CHATS / (model_id + ".jsonl")
+            items = []
+            if history_file.exists():
+                for line in history_file.read_text(encoding="utf-8", errors="replace").splitlines()[-200:]:
+                    try: items.append(json.loads(line))
+                    except json.JSONDecodeError: pass
+            self.send_json(200, {"items": items})
         elif path == "/api/training-history":
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             model_id = safe_name(query.get("model_id", [""])[0])
@@ -387,15 +404,20 @@ class Handler(BaseHTTPRequestHandler):
                 model_id=str(body.get("model_id",""))
                 prompt=str(body.get("message","")).strip()
                 if not prompt: raise ValueError("יש לכתוב הודעה.")
-                answer=generate(model_id,prompt,body.get("max_tokens",160))
-                self.send_json(200,{"answer":answer,"notice":"מודל ניסיוני זעיר; התשובה עשויה להיות לא קוהרנטית."})
+                answer=generate(model_id,prompt,body.get("max_tokens",160),body.get("temperature",0.8),body.get("top_p",0.9))
+                history_file = CHATS / (safe_name(model_id) + ".jsonl")
+                stamp = datetime.datetime.now().isoformat(timespec="seconds")
+                with history_file.open("a", encoding="utf-8") as chat_file:
+                    chat_file.write(json.dumps({"role":"user","content":prompt,"timestamp":stamp}, ensure_ascii=False) + "\n")
+                    chat_file.write(json.dumps({"role":"assistant","content":answer,"timestamp":stamp}, ensure_ascii=False) + "\n")
+                self.send_json(200,{"answer":answer,"notice":"היסטוריית השיחה נשמרת מקומית. איכות התשובה תלויה במודל שנבחר."})
             else:
                 self.send_json(404,{"error":"Not found"})
         except Exception as exc:
             self.send_json(400,{"error":str(exc)})
 
 if __name__ == "__main__":
-    print("Local AI Studio 0.5.0")
+    print("Local AI Studio 0.6.0")
     print(f"Open http://{HOST}:{PORT}")
     try:
         ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
