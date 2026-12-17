@@ -384,6 +384,7 @@ def evaluation_worker(config):
             temperature=config.get("temperature", 0.2),
             top_p=config.get("top_p", 0.9),
         )
+        report["summary"]["invalid_dataset_rows"] = len(config.get("dataset_errors", []))
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         filename = safe_name(config["model_id"]) + "-" + stamp + ".json"
         target = EVALUATIONS / filename
