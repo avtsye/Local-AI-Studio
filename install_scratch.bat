@@ -8,7 +8,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-py -3.11 -c "import sys; sys.exit(0 if sys.version_info[:2] == (3,11) else 1)"
+py -3.11 -c "import sys, struct; sys.exit(0 if sys.version_info[:2] == (3,11) and struct.calcsize('P') == 8 else 1)"
 if errorlevel 1 (
   echo Python 3.11 x64 is required for this setup.
   echo Install Python 3.11 x64 from https://www.python.org/downloads/windows/
