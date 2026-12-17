@@ -52,6 +52,13 @@ class DatasetToolsTests(unittest.TestCase):
                 self.assertEqual(previous, split_name)
         self.assertEqual(sum(len(values) for values in first.values()), len(rows))
 
+    def test_small_source_collection_keeps_train_and_validation(self):
+        rows = [{"source": "file-a", "id": 1}, {"source": "file-b", "id": 2}]
+        split = stable_source_split(rows, validation_fraction=0.1, test_fraction=0.0)
+        self.assertTrue(split["train"])
+        self.assertTrue(split["validation"])
+        self.assertFalse(split["test"])
+
     def test_summary_counts_messages_and_characters(self):
         records = [{"messages": [
             {"role": "user", "content": "שלום"},
