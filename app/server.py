@@ -386,7 +386,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/training-history":
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             model_id = safe_name(query.get("model_id", [""])[0])
-            history_path = MODELS / model_id / "training-history.jsonl"
+            if model_id.startswith("adapter-"):
+                adapter_name = model_id.removeprefix("adapter-")
+                history_path = external_runtime.ADAPTERS / (adapter_name + ".training-history.jsonl")
+            else:
+                history_path = MODELS / model_id / "training-history.jsonl"
             records = []
             if history_path.exists():
                 for line in history_path.read_text(encoding="utf-8", errors="replace").splitlines()[-200:]:
