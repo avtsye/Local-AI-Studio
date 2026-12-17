@@ -1,6 +1,6 @@
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-import json, urllib.parse, datetime, sys, threading, csv, io, re, traceback, random, zipfile
+import json, urllib.parse, datetime, sys, threading, csv, io, re, traceback, random, zipfile, math
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
@@ -18,7 +18,7 @@ INDEX = ROOT / "app" / "index.html"
 MAX_UPLOAD = 12 * 1024 * 1024
 TRAIN_LOCK = threading.Lock()
 STOP_EVENT = threading.Event()
-TRAIN_STATE = {"running": False, "status": "idle", "message": "טרם הופעל אימון", "step": 0, "max_steps": 0, "loss": None, "validation_loss": None, "model_id": None}
+TRAIN_STATE = {"running": False, "status": "idle", "message": "טרם הופעל אימון", "step": 0, "max_steps": 0, "loss": None, "validation_loss": None, "perplexity": None, "model_id": None}
 MODEL_CACHE = {}
 
 def dataset_files():
@@ -77,7 +77,7 @@ def status_payload():
     except Exception:
         memory = {"available_mb": None, "total_mb": None}
     return {
-        "app_version": "0.6.0", "python": sys.version.split()[0],
+        "app_version": "0.7.0", "python": sys.version.split()[0],
         "host": HOST, "port": PORT, "offline_mode": True,
         "dataset_files": len(files), "dataset_characters": total_chars,
         "torch": {"available": torch is not None, "version": getattr(torch, "__version__", None) if torch else None},
@@ -192,12 +192,13 @@ def train_worker(config):
                     vx, vy = sample(val_data)
                     _, vloss = model(vx, vy)
                     validation_loss = round(float(vloss.item()), 4)
+                    validation_perplexity = round(math.exp(min(float(vloss.item()), 20)), 4)
                 model.train()
-                metric = {"step": start_step + step, "train_loss": round(float(loss.item()), 6), "validation_loss": validation_loss, "timestamp": datetime.datetime.now().isoformat(timespec="seconds")}
+                metric = {"step": start_step + step, "train_loss": round(float(loss.item()), 6), "validation_loss": validation_loss, "perplexity": validation_perplexity, "timestamp": datetime.datetime.now().isoformat(timespec="seconds")}
                 with history_path.open("a", encoding="utf-8") as history_file:
                     history_file.write(json.dumps(metric, ensure_ascii=False) + "\n")
                 with TRAIN_LOCK:
-                    TRAIN_STATE.update({"step": step, "loss": metric["train_loss"], "validation_loss": validation_loss, "message": f"מאמן מודל זעיר: שלב {step} מתוך {steps}", "model_id": model_id})
+                    TRAIN_STATE.update({"step": step, "loss": metric["train_loss"], "validation_loss": validation_loss, "perplexity": validation_perplexity, "message": f"מאמן מודל זעיר: שלב {step} מתוך {steps}", "model_id": model_id})
             if step % 50 == 0 or step == steps or STOP_EVENT.is_set():
                 torch.save({"state_dict": model.state_dict(), "optimizer_state": optimizer.state_dict(),
                             "global_step": global_step, "tokenizer": tokenizer,
@@ -211,10 +212,10 @@ def train_worker(config):
                     "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
                     "vocab_size": len(vocab)}, outdir / "checkpoint.pt")
         bpe.save(tokenizer, outdir / "tokenizer.json")
-        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-BPE", "language": "hebrew", "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": start_step + completed_steps, "final_loss": float(loss.item()), "validation_loss": validation_loss, "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
+        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-BPE", "language": "hebrew", "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": start_step + completed_steps, "final_loss": float(loss.item()), "validation_loss": validation_loss, "perplexity": validation_perplexity, "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
         stopped = STOP_EVENT.is_set()
         with TRAIN_LOCK:
-            TRAIN_STATE.update({"running": False, "status": "stopped" if stopped else "completed", "message": "האימון נעצר ונשמר checkpoint שניתן להמשיך ממנו." if stopped else "האימון הסתיים ונשמר checkpoint.", "step": completed_steps, "model_id": model_id, "loss": round(float(loss.item()), 4), "validation_loss": validation_loss})
+            TRAIN_STATE.update({"running": False, "status": "stopped" if stopped else "completed", "message": "האימון נעצר ונשמר checkpoint שניתן להמשיך ממנו." if stopped else "האימון הסתיים ונשמר checkpoint.", "step": completed_steps, "model_id": model_id, "loss": round(float(loss.item()), 4), "validation_loss": validation_loss, "perplexity": validation_perplexity})
     except Exception as exc:
         with TRAIN_LOCK:
             TRAIN_STATE.update({"running": False, "status": "error", "message": str(exc)})
@@ -285,7 +286,7 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
     return bpe.decode(generated_ids, tokenizer) if tokenizer else "".join(vocab[i] for i in generated_ids)
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "LocalAIStudio/0.6"
+    server_version = "LocalAIStudio/0.7"
     def log_message(self, fmt, *args):
         with (LOGS / "server.log").open("a", encoding="utf-8") as f:
             f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} {fmt % args}\n")
@@ -417,7 +418,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400,{"error":str(exc)})
 
 if __name__ == "__main__":
-    print("Local AI Studio 0.6.0")
+    print("Local AI Studio 0.7.0")
     print(f"Open http://{HOST}:{PORT}")
     try:
         ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
