@@ -794,7 +794,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"success": True, "model_id": new_id})
             elif path == "/api/model-delete":
                 model_id = str(body.get("model_id", "")).strip()
-                if TRAIN_STATE.get("running") and TRAIN_STATE.get("model_id") == model_id:
+                if TRAIN_STATE.get("running") and model_id in {TRAIN_STATE.get("model_id"), TRAIN_STATE.get("base_model_id"), TRAIN_STATE.get("adapter_id")}:
                     raise ValueError("אי אפשר למחוק מודל בזמן שהוא נמצא באימון.")
                 if EVALUATION_STATE.get("running") and EVALUATION_STATE.get("model_id") == model_id:
                     raise ValueError("אי אפשר למחוק מודל בזמן שהוא נבדק במעבדת ההערכה.")
@@ -883,7 +883,7 @@ class Handler(BaseHTTPRequestHandler):
                     if TRAIN_STATE["running"]: raise ValueError("כבר מתבצע אימון.")
                     if get_torch() is None: raise ValueError("PyTorch אינו מותקן.")
                     STOP_EVENT.clear()
-                    TRAIN_STATE.update({"running": True, "status": "running", "message": "מכין אימון LoRA מקומי…", "step": 0, "max_steps": min(max(int(body.get("max_steps", 100)), 10), 500), "loss": None, "validation_loss": None, "perplexity": None, "model_id": None})
+                    TRAIN_STATE.update({"running": True, "status": "running", "message": "מכין אימון LoRA מקומי…", "step": 0, "max_steps": min(max(int(body.get("max_steps", 100)), 10), 500), "loss": None, "validation_loss": None, "perplexity": None, "model_id": None, "base_model_id": str(body.get("base_model", "")), "adapter_id": "adapter-" + safe_name(body.get("adapter_name", "hebrew-sft"))})
                 threading.Thread(target=lora_worker, args=(body,), daemon=True).start()
                 self.send_json(202, {"started": True, "message": "אימון LoRA התחיל."})
             elif path == "/api/stop":
