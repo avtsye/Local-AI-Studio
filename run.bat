@@ -8,6 +8,12 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3,11) else 1)"
+if errorlevel 1 (
+  echo Python 3.11 or newer is required. Check the installed Python version.
+  pause
+  exit /b 1
+)
 py -3 app\server.py
 if errorlevel 1 (
   echo.
