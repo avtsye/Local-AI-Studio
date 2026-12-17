@@ -9,12 +9,19 @@ CACHE = {}
 LOCK = threading.Lock()
 
 def dependencies():
-    try:
-        import torch
-        import transformers
-        return {"available": True, "torch": torch.__version__, "transformers": transformers.__version__}
-    except Exception as exc:
-        return {"available": False, "error": str(exc)}
+    result = {"torch": None, "transformers": None, "accelerate": None, "peft": None}
+    errors = {}
+    for package in result:
+        try:
+            module = __import__(package)
+            result[package] = getattr(module, "__version__", "installed")
+        except Exception as exc:
+            errors[package] = str(exc)
+    result["scratch_ready"] = result["torch"] is not None
+    result["external_inference_ready"] = all(result[name] is not None for name in ("torch", "transformers", "accelerate"))
+    result["lora_ready"] = all(result[name] is not None for name in ("torch", "transformers", "accelerate", "peft"))
+    result["errors"] = errors
+    return result
 
 def list_models():
     PRETRAINED.mkdir(parents=True, exist_ok=True)
@@ -98,14 +105,40 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
 
 from pathlib import Path
 
+def split_token_ids(token_ids, sequence_length, validation_fraction=0.1):
+    """Split a token stream in order, keeping a validation tail when it is large enough."""
+    values = list(token_ids)
+    seq = min(max(int(sequence_length), 32), 128)
+    split = int(len(values) * (1.0 - float(validation_fraction)))
+    if split > seq + 2 and len(values) - split > seq + 2:
+        return values[:split], values[split:], True
+    return values, values, False
+
+
+def _evaluate_lora(model, token_ids, sequence_length, torch):
+    """Deterministic, bounded validation loss over up to eight non-overlapping windows."""
+    seq = min(max(int(sequence_length), 32), 128)
+    if len(token_ids) <= seq + 1:
+        return None
+    count = min(8, max(1, (len(token_ids) - 1) // seq))
+    starts = [int(i * (len(token_ids) - seq - 1) / max(count - 1, 1)) for i in range(count)]
+    batches = [torch.tensor(token_ids[pos:pos + seq], dtype=torch.long) for pos in starts]
+    input_ids = torch.stack(batches)
+    model.eval()
+    with torch.no_grad():
+        loss = model(input_ids=input_ids, labels=input_ids).loss
+    model.train()
+    return float(loss.item())
+
+
 def train_lora(model_id, corpus_path, adapter_name, steps=100, sequence_length=96, rank=4, stop_event=None, progress_callback=None):
-    """Train a small LoRA adapter using local-only Transformers and PEFT."""
+    """Train a local LoRA adapter and persist train/validation metrics."""
     try:
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
         from peft import LoraConfig, TaskType, get_peft_model
     except Exception as exc:
-        raise RuntimeError("נדרשות חבילות torch, transformers ו-peft: " + str(exc))
+        raise RuntimeError("נדרשות חבילות torch, transformers, accelerate ו-peft תואמות: " + str(exc))
     base = _folder(model_id)
     text = Path(corpus_path).read_text(encoding="utf-8", errors="replace")
     if len(text) < 100:
@@ -120,35 +153,79 @@ def train_lora(model_id, corpus_path, adapter_name, steps=100, sequence_length=9
     config = LoraConfig(r=rank, lora_alpha=rank*2, target_modules=targets, lora_dropout=0.05, bias="none", task_type=TaskType.CAUSAL_LM)
     model = get_peft_model(model, config)
     model.train()
-    encoded = tokenizer(text[:2000000], return_tensors="pt", truncation=True, max_length=200000)["input_ids"][0]
+    encoded = tokenizer(text[:2000000], return_tensors="pt", truncation=True, max_length=200000)[ "input_ids"][0].tolist()
     seq = min(max(int(sequence_length), 32), 128)
-    if len(encoded) <= seq + 2:
+    train_ids, val_ids, has_validation = split_token_ids(encoded, seq)
+    if len(train_ids) <= seq + 2:
         raise RuntimeError("לא נותרו מספיק tokens לאחר tokenization.")
     trainable = [p for p in model.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(trainable, lr=1e-4)
     last_loss = None
+    validation_loss = None
+    validation_perplexity = None
     total_steps = min(max(int(steps), 10), 500)
+    safe = "".join(c for c in adapter_name if c.isalnum() or c in "-_")[:48] or "hebrew-lora"
+    ADAPTERS.mkdir(parents=True, exist_ok=True)
+    target = (ADAPTERS / safe).resolve()
+    if target.parent != ADAPTERS.resolve() or target.exists():
+        raise RuntimeError("שם המתאם אינו תקין או שכבר קיים מתאם בשם זה.")
+    history_path = target.with_name(target.name + ".training-history.jsonl")
+    completed = 0
     for step in range(1, total_steps + 1):
         if stop_event is not None and stop_event.is_set():
             break
-        start = int(torch.randint(0, len(encoded) - seq - 1, (1,)).item())
-        batch = encoded[start:start+seq].unsqueeze(0)
+        start = int(torch.randint(0, len(train_ids) - seq - 1, (1,)).item())
+        batch = torch.tensor(train_ids[start:start + seq], dtype=torch.long).unsqueeze(0)
         loss = model(input_ids=batch, labels=batch).loss
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         optimizer.step()
+        completed = step
         last_loss = float(loss.item())
-        if progress_callback is not None and (step == 1 or step % 5 == 0 or step == total_steps):
-            progress_callback(step, total_steps, last_loss)
-    if last_loss is None:
+        if step == 1 or step % 5 == 0 or step == total_steps:
+            validation_loss = _evaluate_lora(model, val_ids, seq, torch) if has_validation else None
+            validation_perplexity = round(__import__("math").exp(min(validation_loss, 20)), 6) if validation_loss is not None else None
+            metric = {
+                "step": step, "train_loss": round(last_loss, 6),
+                "validation_loss": round(validation_loss, 6) if validation_loss is not None else None,
+                "perplexity": validation_perplexity,
+                "validation_available": has_validation,
+                "timestamp": __import__("datetime").datetime.now().isoformat(timespec="seconds")
+            }
+            history_path.parent.mkdir(parents=True, exist_ok=True)
+            with history_path.open("a", encoding="utf-8") as f:
+                f.write(__import__("json").dumps(metric, ensure_ascii=False) + "\n")
+            if progress_callback is not None:
+                progress_callback(step, total_steps, last_loss, validation_loss, validation_perplexity)
+    if completed == 0 or last_loss is None:
         raise RuntimeError("האימון נעצר לפני שבוצע צעד.")
-    ADAPTERS.mkdir(parents=True, exist_ok=True)
-    safe = "".join(c for c in adapter_name if c.isalnum() or c in "-_")[:48] or "hebrew-lora"
-    target = (ADAPTERS / safe).resolve()
-    if target.parent != ADAPTERS.resolve():
-        raise RuntimeError("שם מתאם לא תקין.")
-    target.mkdir(parents=True, exist_ok=False)
-    model.save_pretrained(str(target))
-    tokenizer.save_pretrained(str(target))
-    return {"model_id": "adapter-" + target.name, "steps": step, "final_loss": round(last_loss, 6), "base_model": base.name, "target_modules": targets}
+    # Save to a temporary sibling first, so an interrupted save does not expose a partial adapter.
+    import shutil
+    temp_target = target.with_name(target.name + ".saving")
+    if temp_target.exists():
+        shutil.rmtree(temp_target)
+    temp_target.mkdir(parents=True)
+    model.save_pretrained(str(temp_target))
+    tokenizer.save_pretrained(str(temp_target))
+    metadata = {
+        "base_model_name_or_path": str(base),
+        "training_steps": completed,
+        "final_loss": round(last_loss, 6),
+        "validation_loss": round(validation_loss, 6) if validation_loss is not None else None,
+        "perplexity": validation_perplexity,
+        "validation_available": has_validation,
+        "target_modules": targets,
+        "sequence_length": seq,
+        "rank": rank
+    }
+    (temp_target / "local-ai-studio-training.json").write_text(
+        __import__("json").dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    temp_target.replace(target)
+    return {
+        "model_id": "adapter-" + target.name, "steps": completed,
+        "final_loss": round(last_loss, 6), "validation_loss": metadata["validation_loss"],
+        "perplexity": validation_perplexity, "validation_available": has_validation,
+        "base_model": base.name, "target_modules": targets
+    }
