@@ -460,8 +460,15 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     print("Local AI Studio 0.8.0")
     print(f"Open http://{HOST}:{PORT}")
+    server = None
     try:
-        ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
+        server = ThreadingHTTPServer((HOST, PORT), Handler)
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\\nLocal AI Studio stopped.")
     except OSError as exc:
         print(f"Could not start server: {exc}")
         input("Press Enter to close...")
+    finally:
+        if server is not None:
+            server.server_close()
