@@ -482,6 +482,13 @@ def train_lora_sft(model_id, dataset_paths, adapter_name, steps=100, sequence_le
     if not conversations:
         raise RuntimeError("לא נותרו שיחות בקבוצת האימון לאחר חלוקת הנתונים.")
     base = _folder(model_id)
+    # Release previously cached inference models before allocating a training model.
+    with LOCK:
+        stale_models = list(CACHE.values())
+        CACHE.clear()
+    del stale_models
+    import gc
+    gc.collect()
     enforce_memory_preflight(base, training=True)
     tokenizer = AutoTokenizer.from_pretrained(str(base), local_files_only=True, trust_remote_code=False)
     model = AutoModelForCausalLM.from_pretrained(str(base), local_files_only=True, trust_remote_code=False, low_cpu_mem_usage=True, torch_dtype=torch.float32)
