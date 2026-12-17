@@ -71,7 +71,7 @@ def normalize_url(base_url, candidate):
     parsed = urlsplit(joined)
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
         return None
-    if parsed.username or parsed.password:
+    if parsed.username or parsed.password or parsed.port not in (None, 80, 443):
         return None
     host = parsed.hostname.lower().rstrip(".")
     netloc = host
