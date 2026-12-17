@@ -145,6 +145,23 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(records[0][0], "https://example.org")
         self.assertEqual(records[1][0], "https://example.org")
 
+    def test_register_local_model_does_not_copy_or_delete_weights(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            pretrained = root / "pretrained"
+            pretrained.mkdir()
+            model_folder = root / "existing-model"
+            model_folder.mkdir()
+            (model_folder / "config.json").write_text('{"model_type":"gpt2"}', encoding="utf-8")
+            weights = model_folder / "model.safetensors"
+            weights.write_bytes(b"local model weights")
+            with patch.object(external_runtime, "PRETRAINED", pretrained), patch.object(external_runtime, "REGISTRY_FILE", pretrained / "registry.json"):
+                model_id = external_runtime.register_model("registered-test", model_folder)
+                self.assertEqual(model_id, "external-registered-test")
+                self.assertEqual(external_runtime._folder(model_id), model_folder.resolve())
+                external_runtime.unregister_model(model_id)
+            self.assertTrue(weights.is_file())
+
     def test_external_model_memory_estimate_uses_local_config(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
