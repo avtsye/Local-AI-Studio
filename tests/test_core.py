@@ -115,6 +115,19 @@ class PersistenceTests(unittest.TestCase):
             server.atomic_torch_save(FakeTorch, {"value": "new"}, target)
             self.assertEqual(target.read_text(encoding="utf-8"), "new")
 
+    def test_crawler_jsonl_pages_keep_site_origin_as_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "pages.jsonl"
+            path.write_text(
+                json.dumps({"source_url": "https://example.org/a", "text": "עמוד ראשון"}, ensure_ascii=False)
+                + "\n" +
+                json.dumps({"source_url": "https://example.org/b", "text": "עמוד שני"}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            records = list(server._dataset_records(path))
+        self.assertEqual(records[0][0], "https://example.org")
+        self.assertEqual(records[1][0], "https://example.org")
+
     def test_external_model_memory_estimate_uses_local_config(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
