@@ -761,6 +761,25 @@ class Handler(BaseHTTPRequestHandler):
                 target=DATASETS/f"{name}-{stamp}.{fmt}"
                 target.write_text(content,encoding="utf-8")
                 self.send_json(201,{"saved":target.name,"characters":len(content)})
+            elif path == "/api/model-duplicate":
+                source_id = str(body.get("model_id", "")).strip()
+                new_id = safe_name(body.get("new_model_id", ""))
+                source = (MODELS / safe_name(source_id)).resolve()
+                target = (MODELS / new_id).resolve()
+                if not source_id or source_id.startswith(("external-", "adapter-")) or not (source / "model.json").is_file():
+                    raise ValueError("אפשר לשכפל כרגע רק מודל Scratch מקומי.")
+                if target.parent != MODELS.resolve() or target.exists():
+                    raise ValueError("שם המודל החדש אינו תקין או שכבר קיים.")
+                required = sum(item.stat().st_size for item in source.rglob("*") if item.is_file())
+                if shutil.disk_usage(MODELS).free < required * 1.1:
+                    raise ValueError("אין מספיק מקום פנוי לשכפול המודל.")
+                shutil.copytree(source, target)
+                metadata_path = target / "model.json"
+                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                metadata.update({"model_id": new_id, "version": 1, "parent_model": source_id, "created": datetime.datetime.now().isoformat(timespec="seconds")})
+                metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+                write_model_manifest(target)
+                self.send_json(200, {"success": True, "model_id": new_id})
             elif path == "/api/model-delete":
                 model_id = str(body.get("model_id", "")).strip()
                 if TRAIN_STATE.get("running") and TRAIN_STATE.get("model_id") == model_id:
