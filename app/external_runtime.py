@@ -146,7 +146,7 @@ def _folder(model_id):
         raise RuntimeError("המודל החיצוני לא נמצא תחת models/pretrained או שחסר config.json.")
     return folder
 
-def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messages=None, stream_callback=None):
+def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messages=None, stream_callback=None, stop_sequences=None):
     adapter_mode = str(model_id).startswith("adapter-")
     if adapter_mode:
         adapter_name = str(model_id).removeprefix("adapter-")
@@ -219,6 +219,16 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
         "top_p": min(max(float(top_p), 0.05), 1.0),
         "pad_token_id": pad_token_id,
     }
+    stop_texts = [str(value) for value in (stop_sequences or []) if str(value)]
+    stop_token_ids = [tokenizer.encode(value, add_special_tokens=False) for value in stop_texts]
+    stop_token_ids = [value for value in stop_token_ids if value]
+    if stop_token_ids:
+        from transformers import StoppingCriteria, StoppingCriteriaList
+        class StopOnSequences(StoppingCriteria):
+            def __call__(self, input_ids, scores, **kwargs):
+                generated_ids = input_ids[0].tolist()
+                return any(len(generated_ids) >= len(sequence) and generated_ids[-len(sequence):] == sequence for sequence in stop_token_ids)
+        generation_args["stopping_criteria"] = StoppingCriteriaList([StopOnSequences()])
     if stream_callback is not None:
         from transformers import TextIteratorStreamer
         import threading
@@ -243,11 +253,19 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
             worker.join(timeout=65)
         if generation_errors:
             raise RuntimeError("יצירת התשובה בזרימה נכשלה: " + str(generation_errors[0]))
-        return "".join(chunks)
+        answer = "".join(chunks)
+        for stop_text in stop_texts:
+            if stop_text in answer:
+                answer = answer.split(stop_text, 1)[0]
+        return answer
     with torch.no_grad():
         output = model.generate(**generation_args)
     generated = output[0][inputs["input_ids"].shape[1]:]
-    return tokenizer.decode(generated, skip_special_tokens=True)
+    answer = tokenizer.decode(generated, skip_special_tokens=True)
+    for stop_text in stop_texts:
+        if stop_text in answer:
+            answer = answer.split(stop_text, 1)[0]
+    return answer
 
 from pathlib import Path
 
