@@ -487,7 +487,7 @@ def evaluation_worker(config):
             })
     except Exception as exc:
         with EVALUATION_LOCK:
-            EVALUATION_STATE.update({"running": False, "status": "error", "message": str(exc), "error": str(exc)})
+            EVALUATION_STATE.update({"running": False, "status": "error", "message": str(exc), "error": str(exc), "model_id": None})
 
 
 def lora_worker(config):
