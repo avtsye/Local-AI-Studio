@@ -560,6 +560,14 @@ class Handler(BaseHTTPRequestHandler):
             payload = dict(EVALUATION_STATE)
             payload["reports"] = reports[:30]
             self.send_json(200, payload)
+        elif path == "/api/evaluation-report":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            filename = Path(query.get("name", [""])[0]).name
+            target = EVALUATIONS / filename
+            if target.suffix.lower() != ".json" or not target.is_file():
+                self.send_json(404, {"error": "דוח הבדיקה לא נמצא."})
+            else:
+                self.send_json(200, json.loads(target.read_text(encoding="utf-8")))
         elif path == "/api/crawl":
             self.send_json(200, dict(CRAWL_STATE))
         elif path == "/api/conversations":
