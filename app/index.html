@@ -30,7 +30,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <section class="grid">
 <div class="card"><h2>מצב המערכת</h2><div class="metric" id="state">בודק…</div><div class="muted" id="sysinfo"></div></div>
 <div class="card"><h2>מאגר נתונים</h2><div class="metric" id="files">—</div><div class="muted" id="chars">מסמכים ותווים</div></div>
-<div class="card"><h2>סביבת אימון</h2><div class="metric" id="torch">בודק…</div><div class="muted" id="memory"></div></div>
+<div class="card"><h2>סביבת אימון</h2><div class="metric" id="torch">בודק…</div><div class="muted" id="memory"></div><div class="muted" id="dependencyDetails"></div></div>
 </section>
 <section class="grid">
 <div class="card">
@@ -76,7 +76,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <label for="loraSteps">צעדי אימון (10–500)</label><input id="loraSteps" type="number" min="10" max="500" value="100">
 <label for="loraRank">LoRA rank (2–16)</label><input id="loraRank" type="number" min="2" max="16" value="4">
 <button id="loraBtn" class="secondary">התחלת Fine-tuning עם LoRA</button>
-<p class="muted">אימון CPU עלול להיות איטי מאוד. במחשב עם 8GB RAM יש להשתמש במודל בסיס קטן בלבד. האימון הניסיוני אינו כולל עדיין Resume לאחר קריסה.</p>
+<p class="muted">אימון CPU עלול להיות איטי מאוד. המערכת שומרת מדדי אימון ואימות בנפרד. אם מאגר הטקסט קצר מדי, יוצג שאין מספיק נתונים לאימות. עדיין אין Resume לאחר קריסה.</p>
 </div><div class="card">
 <h2>5. התקדמות אימון</h2><div id="trainStatus" class="muted">לא מתבצע אימון.</div><div class="progress"><div class="bar" id="progress"></div></div><div id="loss" class="muted"></div><div id="history" class="muted" style="margin-top:8px;max-height:150px;overflow:auto"></div><button class="secondary" id="refreshBtn">רענון מצב</button><button class="secondary" id="stopBtn">עצירת אימון ושמירת checkpoint</button>
 </div>
@@ -107,14 +107,14 @@ async function refresh(){
  try{
  const s=await api('/api/status');$('state').textContent='פעיל';$('sysinfo').textContent='Python '+s.python+' · גרסה '+s.app_version;
  $('files').textContent=s.dataset_files;$('chars').textContent=s.dataset_characters.toLocaleString('he-IL')+' תווים';
- $('torch').textContent=s.torch.available?'PyTorch זמין':'PyTorch חסר';$('memory').textContent=s.memory.total_mb?'זיכרון RAM: '+s.memory.available_mb+'MB פנויים מתוך '+s.memory.total_mb+'MB':'מידע זיכרון אינו זמין';
+ $('torch').textContent=s.torch.available?'PyTorch זמין':'PyTorch חסר';const dep=s.external_dependencies||{};$('dependencyDetails').textContent='Scratch: '+(dep.scratch_ready?'מוכן':'חסר PyTorch')+' · מודלים חיצוניים: '+(dep.external_inference_ready?'מוכן':'חסרות חבילות')+' · LoRA: '+(dep.lora_ready?'מוכן':'חסרות חבילות');$('memory').textContent=s.memory.total_mb?'זיכרון RAM: '+s.memory.available_mb+'MB פנויים מתוך '+s.memory.total_mb+'MB':'מידע זיכרון אינו זמין';
  const d=await api('/api/datasets');$('datasetList').replaceChildren();
  if(!d.items.length)$('datasetList').textContent='לא נוספו מסמכים.';
  d.items.forEach(x=>{const div=document.createElement('div');div.className='row';const a=document.createElement('span');a.textContent=x.name;const b=document.createElement('span');b.textContent=x.characters.toLocaleString('he-IL')+' תווים';div.append(a,b);$('datasetList').append(div)});
  const m=await api('/api/models');['resumeModel','chatModel','loraBaseModel'].forEach(id=>{const sel=$(id),old=sel.value;sel.replaceChildren(new Option(id==='loraBaseModel'?'בחר מודל חיצוני':'בחר מודל',''));const choices=id==='resumeModel'?m.items.filter(x=>!String(x.model_id).startsWith('external-')&&!String(x.model_id).startsWith('adapter-')):id==='loraBaseModel'?m.items.filter(x=>String(x.model_id).startsWith('external-')):m.items;choices.forEach(x=>sel.add(new Option(x.model_id+' · '+(x.training_steps||0)+' צעדים',x.model_id)));if([...sel.options].some(o=>o.value===old))sel.value=old});
  $('modelList').replaceChildren();if(!m.items.length)$('modelList').textContent='עדיין לא נוצרו מודלים.';
  m.items.forEach(x=>{const div=document.createElement('div');div.className='row';const a=document.createElement('span');a.textContent=x.model_id+' · '+(x.architecture||'מודל');const b=document.createElement('span');b.textContent=x.final_loss==null?(String(x.model_id).startsWith('adapter-')?'מתאם LoRA':'מודל חיצוני'):'loss '+Number(x.final_loss).toFixed(3);if(!String(x.model_id).startsWith('external-')&&!String(x.model_id).startsWith('adapter-')){const link=document.createElement('a');link.href='/api/export?model_id='+encodeURIComponent(x.model_id);link.textContent='ייצוא ZIP';link.style.marginInlineStart='10px';link.style.fontSize='13px';div.append(a,b,link)}else{const ext=document.createElement('span');ext.textContent=String(x.model_id).startsWith('adapter-')?'מתאם LoRA מקומי':'מודל חיצוני מקומי';ext.style.marginInlineStart='10px';div.append(a,b,ext)}$('modelList').append(div)});
- const t=await api('/api/training');$('trainStatus').textContent=t.message;$('progress').style.width=(t.max_steps?Math.min(100,100*t.step/t.max_steps):0)+'%';$('loss').textContent=(t.loss===null?'':'Train loss: '+t.loss)+(t.validation_loss===null?'':' · Validation loss: '+t.validation_loss+(t.perplexity===null?'':' · Perplexity: '+t.perplexity));$('stopBtn').disabled=!t.running;if(t.model_id){const h=await api('/api/training-history?model_id='+encodeURIComponent(t.model_id));$('history').textContent=h.items.slice(-8).map(x=>'צעד '+x.step+': train '+x.train_loss+' / validation '+x.validation_loss+' / PPL '+x.perplexity).join(' | ')}else{$('history').textContent='';}
+ const t=await api('/api/training');$('trainStatus').textContent=t.message;$('progress').style.width=(t.max_steps?Math.min(100,100*t.step/t.max_steps):0)+'%';$('loss').textContent=(t.loss===null?'':'Train loss: '+t.loss)+(t.validation_loss===null?'':' · Validation loss: '+t.validation_loss)+(t.perplexity===null?'':' · Perplexity: '+t.perplexity);$('stopBtn').disabled=!t.running;if(t.model_id){const h=await api('/api/training-history?model_id='+encodeURIComponent(t.model_id));$('history').textContent=h.items.slice(-8).map(x=>'צעד '+x.step+': train '+x.train_loss+' / validation '+x.validation_loss+' / PPL '+x.perplexity).join(' | ')}else{$('history').textContent='';}
  }catch(e){$('state').textContent='שגיאת מערכת';$('sysinfo').textContent=e.message}
 }
 $('importBtn').onclick=async()=>{const f=$('file').files[0];if(!f){$('importMsg').textContent='בחר קובץ תחילה.';return}if(f.size>12*1024*1024){$('importMsg').textContent='הקובץ גדול מ-12MB.';return}
