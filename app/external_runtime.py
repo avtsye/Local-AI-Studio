@@ -236,3 +236,147 @@ def train_lora(model_id, corpus_path, adapter_name, steps=100, sequence_length=9
         "perplexity": validation_perplexity, "validation_available": has_validation,
         "base_model": base.name, "target_modules": targets
     }
+
+
+def load_sft_conversations(dataset_paths):
+    """Load JSONL conversations as role/content messages; reject malformed records."""
+    import json
+    conversations = []
+    for source in dataset_paths:
+        path = Path(source)
+        if path.suffix.lower() != ".jsonl" or not path.is_file():
+            continue
+        for line_no, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(f"קובץ שיחה {path.name}, שורה {line_no}: JSON לא תקין ({exc.msg}).")
+            messages = item.get("messages") if isinstance(item, dict) else None
+            if not isinstance(messages, list):
+                continue
+            cleaned = []
+            for message in messages:
+                if not isinstance(message, dict):
+                    continue
+                role = str(message.get("role", "")).strip().lower()
+                content = message.get("content", "")
+                if role in ("system", "user", "assistant") and isinstance(content, str) and content.strip():
+                    cleaned.append({"role": role, "content": content.strip()})
+            if any(m["role"] == "assistant" for m in cleaned) and any(m["role"] == "user" for m in cleaned):
+                conversations.append(cleaned)
+    return conversations
+
+
+def train_lora_sft(model_id, dataset_paths, adapter_name, steps=100, sequence_length=96, rank=4, stop_event=None, progress_callback=None):
+    """Supervised fine-tuning: only assistant content contributes to the loss."""
+    try:
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        from peft import LoraConfig, TaskType, get_peft_model
+    except Exception as exc:
+        raise RuntimeError("נדרשות חבילות torch, transformers, accelerate ו-peft תואמות: " + str(exc))
+    conversations = load_sft_conversations(dataset_paths)
+    if len(conversations) < 2:
+        raise RuntimeError("לא נמצאו לפחות שתי שיחות תקינות בקובצי JSONL עם הודעות user ו-assistant. ייבא קובצי שיחה לפני אימון SFT.")
+    base = _folder(model_id)
+    tokenizer = AutoTokenizer.from_pretrained(str(base), local_files_only=True, trust_remote_code=False)
+    model = AutoModelForCausalLM.from_pretrained(str(base), local_files_only=True, trust_remote_code=False, low_cpu_mem_usage=True, torch_dtype=torch.float32)
+    suffixes = {"q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj", "c_attn", "c_proj", "query_key_value", "dense"}
+    targets = sorted({name.rsplit(".", 1)[-1] for name, layer in model.named_modules() if isinstance(layer, torch.nn.Linear) and name.rsplit(".", 1)[-1] in suffixes})
+    if not targets:
+        raise RuntimeError("לא זוהו שכבות Linear מוכרות ל-LoRA בארכיטקטורה זו.")
+    rank = min(max(int(rank), 2), 16)
+    model = get_peft_model(model, LoraConfig(r=rank, lora_alpha=rank*2, target_modules=targets, lora_dropout=0.05, bias="none", task_type=TaskType.CAUSAL_LM))
+    seq = min(max(int(sequence_length), 32), 128)
+    eos = tokenizer.eos_token_id
+    def encode_conversation(messages):
+        ids, labels = [], []
+        for msg in messages:
+            role = msg["role"]
+            prefix = tokenizer.encode(role + ": ", add_special_tokens=False)
+            body = tokenizer.encode(msg["content"], add_special_tokens=False)
+            ids.extend(prefix)
+            labels.extend([-100] * len(prefix))
+            ids.extend(body)
+            labels.extend(body if role == "assistant" else [-100] * len(body))
+            if eos is not None:
+                ids.append(eos)
+                labels.append(eos if role == "assistant" else -100)
+        return ids, labels
+    split_at = max(1, int(len(conversations) * 0.9))
+    train_conversations = conversations[:split_at]
+    val_conversations = conversations[split_at:] if len(conversations) - split_at else []
+    def windows(items):
+        result = []
+        stride = max(16, seq // 2)
+        for messages in items:
+            ids, labels = encode_conversation(messages)
+            if len(ids) < 2:
+                continue
+            for start in range(0, max(1, len(ids) - 1), stride):
+                x = ids[start:start + seq]
+                y = labels[start:start + seq]
+                if len(x) >= 2 and any(v != -100 for v in y[1:]):
+                    result.append((x, y))
+                if start + seq >= len(ids):
+                    break
+        return result
+    train_windows = windows(train_conversations)
+    val_windows = windows(val_conversations)
+    if not train_windows:
+        raise RuntimeError("לא נמצאו חלונות אימון שבהם יש תוכן של תשובות assistant.")
+    device = torch.device("cpu")
+    trainable = [p for p in model.parameters() if p.requires_grad]
+    optimizer = torch.optim.AdamW(trainable, lr=1e-4)
+    total_steps = min(max(int(steps), 10), 500)
+    safe = "".join(ch for ch in adapter_name if ch.isalnum() or ch in "-_")[:48] or "hebrew-sft"
+    ADAPTERS.mkdir(parents=True, exist_ok=True)
+    target = (ADAPTERS / safe).resolve()
+    if target.parent != ADAPTERS.resolve() or target.exists():
+        raise RuntimeError("שם המתאם אינו תקין או שכבר קיים מתאם בשם זה.")
+    history_path = target.with_name(target.name + ".training-history.jsonl")
+    import random, math, datetime, json
+    last_loss = validation_loss = None
+    completed = 0
+    model.train()
+    for step in range(1, total_steps + 1):
+        if stop_event is not None and stop_event.is_set():
+            break
+        batch_x, batch_y = random.choice(train_windows)
+        input_ids = torch.tensor(batch_x, dtype=torch.long, device=device).unsqueeze(0)
+        labels = torch.tensor(batch_y, dtype=torch.long, device=device).unsqueeze(0)
+        loss = model(input_ids=input_ids, labels=labels).loss
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+        optimizer.step()
+        completed = step
+        last_loss = float(loss.item())
+        if step == 1 or step % 5 == 0 or step == total_steps:
+            if val_windows:
+                model.eval()
+                with torch.no_grad():
+                    vx, vy = random.choice(val_windows)
+                    vloss = model(input_ids=torch.tensor(vx, dtype=torch.long).unsqueeze(0), labels=torch.tensor(vy, dtype=torch.long).unsqueeze(0)).loss
+                    validation_loss = float(vloss.item())
+                model.train()
+            metric = {"step": step, "train_loss": round(last_loss, 6), "validation_loss": round(validation_loss, 6) if validation_loss is not None else None, "timestamp": datetime.datetime.now().isoformat(timespec="seconds"), "objective": "assistant_tokens_only"}
+            with history_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(metric, ensure_ascii=False) + "\\n")
+            if progress_callback:
+                progress_callback(step, total_steps, last_loss, validation_loss, math.exp(min(validation_loss, 20)) if validation_loss is not None else None)
+    if completed == 0:
+        raise RuntimeError("האימון נעצר לפני שבוצע צעד.")
+    import shutil
+    temp_target = target.with_name(target.name + ".saving")
+    if temp_target.exists():
+        shutil.rmtree(temp_target)
+    temp_target.mkdir(parents=True)
+    model.save_pretrained(str(temp_target))
+    tokenizer.save_pretrained(str(temp_target))
+    metadata = {"base_model_name_or_path": str(base), "training_steps": completed, "objective": "assistant_tokens_only", "conversations": len(conversations), "train_windows": len(train_windows), "validation_windows": len(val_windows), "validation_loss": round(validation_loss, 6) if validation_loss is not None else None, "target_modules": targets, "sequence_length": seq, "rank": rank}
+    (temp_target / "local-ai-studio-training.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp_target.replace(target)
+    return {"model_id": "adapter-" + target.name, "steps": completed, "final_loss": round(last_loss, 6), "validation_loss": metadata["validation_loss"], "perplexity": None, "validation_available": bool(val_windows), "base_model": base.name, "objective": "assistant_tokens_only", "conversations": len(conversations)}
