@@ -39,7 +39,7 @@ def _folder(model_id):
         raise RuntimeError("המודל החיצוני לא נמצא תחת models/pretrained או שחסר config.json.")
     return folder
 
-def generate(model_id, prompt, max_tokens=160):
+def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
     folder = _folder(model_id)
     key = str(folder)
     with LOCK:
@@ -68,7 +68,8 @@ def generate(model_id, prompt, max_tokens=160):
     with torch.no_grad():
         output = model.generate(
             **inputs, max_new_tokens=min(max(int(max_tokens), 1), 256),
-            do_sample=True, temperature=0.8, top_p=0.9,
+            do_sample=True, temperature=min(max(float(temperature), 0.1), 2.0),
+            top_p=min(max(float(top_p), 0.05), 1.0),
             pad_token_id=tokenizer.eos_token_id
         )
     generated = output[0][inputs["input_ids"].shape[1]:]
