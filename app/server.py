@@ -1,6 +1,6 @@
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-import json, urllib.parse, datetime, sys, threading, csv, io, re, traceback, random, zipfile, math, hashlib
+import json, urllib.parse, datetime, sys, threading, csv, io, re, traceback, random, zipfile, math, hashlib, shutil
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
@@ -761,6 +761,27 @@ class Handler(BaseHTTPRequestHandler):
                 target=DATASETS/f"{name}-{stamp}.{fmt}"
                 target.write_text(content,encoding="utf-8")
                 self.send_json(201,{"saved":target.name,"characters":len(content)})
+            elif path == "/api/model-delete":
+                model_id = str(body.get("model_id", "")).strip()
+                if TRAIN_STATE.get("running") and TRAIN_STATE.get("model_id") == model_id:
+                    raise ValueError("אי אפשר למחוק מודל בזמן שהוא נמצא באימון.")
+                if model_id.startswith("adapter-"):
+                    base = external_runtime.ADAPTERS.resolve()
+                    target = (external_runtime.ADAPTERS / safe_name(model_id[len("adapter-"):])).resolve()
+                    if target.parent != base or not (target / "adapter_config.json").is_file():
+                        raise ValueError("מתאם LoRA לא נמצא.")
+                    with external_runtime.LOCK:
+                        external_runtime.CACHE.pop(str(target), None)
+                    shutil.rmtree(target)
+                elif model_id and not model_id.startswith("external-"):
+                    base = MODELS.resolve()
+                    target = (MODELS / safe_name(model_id)).resolve()
+                    if target.parent != base or not (target / "model.json").is_file():
+                        raise ValueError("מודל מקומי לא נמצא.")
+                    shutil.rmtree(target)
+                else:
+                    raise ValueError("לא ניתן למחוק מודל בסיס חיצוני דרך הרשימה הזו.")
+                self.send_json(200, {"success": True, "deleted": model_id})
             elif path == "/api/dataset-delete":
                 filename = Path(str(body.get("name", ""))).name
                 target = next((item for item in dataset_files() if item.name == filename), None)
