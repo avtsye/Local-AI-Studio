@@ -57,4 +57,4 @@ Runtime data and model artifacts are excluded from Git.
 - Current audit: [PROJECT_AUDIT_HE.md](PROJECT_AUDIT_HE.md)
 - Hebrew setup guide: [README_HE.md](README_HE.md)
 
-A development branch is not a release. A stage is complete only after CI, end-to-end checks, and hardware validation pass.
+The three-stage implementation is merged into main. It remains a development build until end-to-end checks, offline installation, and hardware validation pass.
