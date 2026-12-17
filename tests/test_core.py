@@ -27,6 +27,8 @@ class CoreTests(unittest.TestCase):
         text = server.extract_text(raw, "jsonl")
         self.assertIn("user: שלום", text)
         self.assertIn("assistant: שלום וברכה", text)
+        self.assertIn("\n", text)
+        self.assertNotIn("\\n", text)
 
     def test_bad_jsonl_reports_line(self):
         with self.assertRaisesRegex(ValueError, "שורה 2"):
