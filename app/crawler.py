@@ -171,12 +171,15 @@ def crawl_site(start_url, max_pages=100, max_depth=3, delay_seconds=1.0, timeout
     except (URLError, OSError, TimeoutError) as exc:
         raise ValueError(f"לא ניתן לקרוא robots.txt; הסריקה הופסקה: {exc}")
 
+    advertised_delay = robots.crawl_delay(USER_AGENT) or robots.crawl_delay("*") or 0
+    delay_seconds = min(max(delay_seconds, float(advertised_delay)), 10.0)
     queue = deque([(start, 0)])
     visited = set()
+    max_visited = max_pages * 4
     pages = []
     skipped = []
     last_request = 0.0
-    while queue and len(pages) < max_pages:
+    while queue and len(pages) < max_pages and len(visited) < max_visited:
         url, depth = queue.popleft()
         if url in visited:
             continue
@@ -198,11 +201,11 @@ def crawl_site(start_url, max_pages=100, max_depth=3, delay_seconds=1.0, timeout
             parser.feed(html)
             title, text, links = parser.result()
             if len(text) >= 80:
-                pages.append({"url": final_url, "title": title, "text": text, "depth": depth})
+                pages.append({"url": final_url, "title": title, "text": text[:100000], "depth": depth})
                 if progress:
                     progress(len(pages), max_pages, final_url)
             if depth < max_depth:
-                for href in links:
+                for href in links[:500]:
                     candidate = normalize_url(final_url, href)
                     if not candidate:
                         continue
