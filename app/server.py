@@ -234,12 +234,12 @@ def load_model(model_id):
     class TinyGPT(torch.nn.Module):
         def __init__(self):
             super().__init__()
-            self.token = torch.nn.Embedding(len(chars), width)
+            self.token = torch.nn.Embedding(len(vocab), width)
             self.position = torch.nn.Embedding(block, width)
             layer = torch.nn.TransformerEncoderLayer(d_model=width, nhead=heads, dim_feedforward=width*4, batch_first=True, dropout=0.0, activation="gelu")
             self.blocks = torch.nn.TransformerEncoder(layer, num_layers=layers)
             self.norm = torch.nn.LayerNorm(width)
-            self.head = torch.nn.Linear(width, len(chars))
+            self.head = torch.nn.Linear(width, len(vocab))
         def forward(self, idx):
             b, t = idx.shape
             pos = torch.arange(t, device=idx.device)
