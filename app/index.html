@@ -80,6 +80,8 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <h2>7. שיחה עם מודל מקומי</h2><p class="muted">בחר מודל שנוצר במערכת, כתוב הודעה וקבל המשך טקסט שנוצר על ידו. מודל זעיר שאומן על מעט נתונים אינו עוזר שיחה איכותי.</p>
 <label for="chatModel">מודל</label><select id="chatModel"><option value="">בחר מודל</option></select>
 <div id="chatlog" class="chatlog" aria-live="polite">השיחה תופיע כאן.</div>
+<label for="temperature">Temperature (0.1–2.0)</label><input id="temperature" type="number" min="0.1" max="2" step="0.1" value="0.8">
+<label for="topP">Top-p (0.05–1.0)</label><input id="topP" type="number" min="0.05" max="1" step="0.05" value="0.9">
 <label for="message">הודעה</label><textarea id="message" style="min-height:75px" placeholder="כתוב הודעה..."></textarea>
 <button id="sendBtn">שליחת הודעה למודל</button><p id="chatNotice" class="muted"></p>
 </section>
@@ -87,7 +89,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <h2>הערות חשובות ומגבלות</h2><div class="notice">במחשב היעד שלך (i3-1215U, ‏8GB RAM וגרפיקה משולבת) יש להתחיל בניסויים קטנים. אימון Scratch כאן הוא Transformer ניסיוני עם tokenizer תת־מילתי BPE, לא מודל שיחה מתקדם. לא כל מודל חיצוני ניתן לטעינה או לייצוא כ-GGUF; נדרש מתאם תואם לארכיטקטורה.</div>
 <p class="muted">כל הקבצים נשמרים בתיקיית הפרויקט. השרת מקשיב ל-127.0.0.1 בלבד. לא מתבצעות פניות לרשת. אין להעלות למאגר GitHub מסמכים פרטיים או נתוני אימון אישיים.</p>
 </section>
-<footer>Local AI Studio 0.5.0 · ממשק מקומי · אימון דורש התקנת PyTorch תואם במצב לא מקוון.</footer>
+<footer>Local AI Studio 0.6.0 · ממשק מקומי · אימון דורש התקנת PyTorch תואם במצב לא מקוון.</footer>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -115,7 +117,9 @@ async function startTraining(resume){const cfg={model_name:$('modelName').value,
 $('trainBtn').onclick=()=>startTraining(false);$('ftBtn').onclick=()=>startTraining(true);$('refreshBtn').onclick=refresh;$('stopBtn').onclick=async()=>{try{await api('/api/stop',{});$('trainStatus').textContent='בקשת עצירה נשלחה; נשמר checkpoint.';await refresh()}catch(e){$('trainStatus').textContent=e.message}};
 $('resumeModel').onchange=async()=>{try{const m=await api('/api/models');const x=m.items.find(v=>v.model_id===$('resumeModel').value);if(x&&x.config){$('width').value=x.config.embedding_dim;$('block').value=x.config.block_size;$('layers').value=x.config.layers}}catch(e){$('trainStatus').textContent=e.message}};
 async function poll(){await refresh();try{const t=await api('/api/training');if(t.running)setTimeout(poll,2500)}catch(e){}}
+async function loadChatHistory(){const model_id=$('chatModel').value;if(!model_id)return;try{const h=await api('/api/chat-history?model_id='+encodeURIComponent(model_id));$('chatlog').replaceChildren();if(!h.items.length){$('chatlog').textContent='אין עדיין היסטוריית שיחה למודל זה.';return}h.items.forEach(x=>addChat(x.role==='user'?'אתה':'המודל',x.content))}catch(e){$('chatNotice').textContent=e.message}}
+$('chatModel').onchange=loadChatHistory;
 $('sendBtn').onclick=async()=>{const message=$('message').value.trim(),model_id=$('chatModel').value;if(!model_id||!message){$('chatNotice').textContent='בחר מודל וכתוב הודעה.';return}
- $('sendBtn').disabled=true;addChat('אתה',message);$('message').value='';$('chatNotice').textContent='המודל מייצר תשובה…';try{const r=await api('/api/chat',{model_id,message,max_tokens:160});addChat('המודל',r.answer||'');$('chatNotice').textContent=r.notice}catch(e){$('chatNotice').textContent=e.message}finally{$('sendBtn').disabled=false}};
+ $('sendBtn').disabled=true;addChat('אתה',message);$('message').value='';$('chatNotice').textContent='המודל מייצר תשובה…';try{const r=await api('/api/chat',{model_id,message,max_tokens:160,temperature:Number($('temperature').value),top_p:Number($('topP').value)});addChat('המודל',r.answer||'');$('chatNotice').textContent=r.notice}catch(e){$('chatNotice').textContent=e.message}finally{$('sendBtn').disabled=false}};
 refresh();setInterval(refresh,8000);
 </script></body></html>
