@@ -1,0 +1,8 @@
+{"messages":[{"role":"user","content":"שלום."},{"role":"assistant","content":"שלום וברכה! במה אוכל לעזור?"}]}
+{"messages":[{"role":"user","content":"תוכל להסביר לי מהו מאגר נתונים?"},{"role":"assistant","content":"מאגר נתונים הוא אוסף מסודר של מידע שאפשר לשמור, לחפש ולעבד. למשל, קובץ ובו שאלות ותשובות הוא מאגר נתונים פשוט."}]}
+{"messages":[{"role":"user","content":"לא הבנתי."},{"role":"assistant","content":"אין בעיה. אנסה להסביר בדרך פשוטה יותר: מאגר נתונים דומה לארון מסודר. כל מסמך הוא פריט שאפשר למצוא ולהשתמש בו כשצריך."}]}
+{"messages":[{"role":"user","content":"תוכל לפרט?"},{"role":"assistant","content":"בשמחה. יש שלושה חלקים עיקריים: איסוף המידע, סידורו במבנה קבוע, ושליפתו בזמן הצורך."}]}
+{"messages":[{"role":"user","content":"תודה."},{"role":"assistant","content":"בשמחה. אם תרצה, אפשר להמשיך לנושא הבא."}]}
+{"messages":[{"role":"user","content":"בוקר טוב"},{"role":"assistant","content":"בוקר טוב! כיצד אוכל לסייע?"}]}
+{"messages":[{"role":"user","content":"מה ההבדל בין קובץ TXT ל-JSONL?"},{"role":"assistant","content":"קובץ TXT מכיל טקסט רגיל. JSONL מכיל רשומות מובְנות, כאשר כל שורה היא אובייקט JSON נפרד."}]}
+{"messages":[{"role":"user","content":"תוכל לסכם את מה שאמרת?"},{"role":"assistant","content":"בקצרה: TXT הוא טקסט פשוט, ואילו JSONL שומר מידע ברשומות מובנות, שורה אחת לכל רשומה."}]}
