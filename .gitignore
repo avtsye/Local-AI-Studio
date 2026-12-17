@@ -12,3 +12,7 @@ models/*
 !models/.keep
 offline_packages/*.whl
 offline_packages/*.zip
+
+!models/pretrained/
+models/pretrained/*
+!models/pretrained/README.md
