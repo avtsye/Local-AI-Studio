@@ -1,42 +1,22 @@
-# Local AI Studio
+# Local AI Studio 0.2.0
 
-סביבת עבודה מקומית ליצירה, אימון והרצה של מודלי שפה בעברית במחשב Windows.
+Local-first Hebrew language-model experimentation on Windows. The application runs on loopback only and does not call external services.
 
-> מצב הפרויקט: שלד ראשוני. ממשק ניהול ומאגרי טקסט זמינים; מנועי אימון ויצירת שיחה עדיין בפיתוח. לא מוצגים כפעילים לפני מימוש ובדיקה.
+## Current capabilities
+- Local RTL browser UI and Python standard-library server.
+- Import TXT, CSV and JSONL datasets; paste text directly.
+- Prepare a deduplicated plain-text corpus.
+- Optional PyTorch-based scratch training of a tiny character-level causal Transformer.
+- Continue training checkpoints produced by this application, with the same vocabulary and architecture.
+- Generate a short continuation from a locally trained checkpoint.
+- Local model metadata and training progress.
 
-## מטרות
-- עבודה מקומית בלבד, ללא API או שירות ענן.
-- ממשק ניהול בדפדפן בכתובת localhost.
-- תמיכה מתוכננת באימון Scratch ובהתאמת מודל מקומי שסופק על ידי המשתמש.
-- ניהול מאגרי טקסט, מודלים, נקודות שחזור ותיעוד בעברית.
+## Setup
+- Windows 11 x64 and Python 3.11+.
+- Run run.bat, then open http://127.0.0.1:8765.
+- Training requires a compatible CPU-only PyTorch wheel set in offline_packages; run install_offline.bat. Installation is offline (pip --no-index).
 
-## דרישות
-- Windows 11 ‏64-bit.
-- Python 3.11 ומעלה.
-- הגרסה הראשונית משתמשת בספריית Python הסטנדרטית בלבד.
+## Honest limitations
+This is an experimental tiny model, not a capable general-purpose assistant. Third-party pretrained model loading, general-purpose fine-tuning, advanced tokenizers, GGUF export, and production-grade inference are not implemented. Hardware with 8GB RAM and an integrated GPU is suitable only for small experiments.
 
-## הפעלה
-1. הורד או שכפל את המאגר למחשב.
-2. הפעל את `run.bat`.
-3. פתח `http://127.0.0.1:8765` בדפדפן.
-4. לעצירה, חזור לחלון ההרצה ולחץ `Ctrl+C`.
-
-## בדיקת חומרת היעד
-המחשב שנבדק: Lenovo 82TS, ‏Intel Core i3-1215U, ‏8GB RAM, ‏Intel UHD משולב ו-SSD בנפח 256GB. המפרט מתאים לפיתוח, לעיבוד נתונים ולניסויי אימון זעירים; הוא אינו מתאים לאימון מודל שיחה גדול מאפס. יש לתכנן כל עומס לפי הזיכרון הפנוי בפועל.
-
-## מצב רכיבים
-| רכיב | מצב |
-|---|---|
-| שרת localhost וממשק RTL | זמין בגרסה הראשונית |
-| שמירת טקסט UTF-8 | זמין |
-| ניקוי נתונים וחלוקת אימון/בדיקה | בתכנון |
-| Tokenizer עברי | בתכנון |
-| אימון Transformer מאפס | בתכנון |
-| Fine-tuning למודל מקומי | בתכנון |
-| ממשק שיחה והרצה מקומית | בתכנון |
-| ייצוא GGUF | בתכנון; תלוי בארכיטקטורה ובכלי ההמרה |
-
-## פרטיות ואבטחה
-השרת מאזין ל-`127.0.0.1` בלבד ואינו מיועד לחשיפה לרשת. היישום אינו מבצע בקשות רשת. אין להכניס מסמכים שאינך מורשה להשתמש בהם.
-
-ראו גם [תוכנית הפיתוח](PROJECT_PLAN_HE.md) ו-[מדריך הפעלה בעברית](README_HE.md).
+See README_HE.md and PROJECT_PLAN_HE.md.
