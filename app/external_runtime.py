@@ -219,9 +219,9 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
         _verify_adapter_manifest(folder)
         import json
         adapter_info = json.loads((folder / "adapter_config.json").read_text(encoding="utf-8"))
-        base_folder = Path(adapter_info.get("base_model_name_or_path", "")).resolve()
-        if base_folder.parent != PRETRAINED.resolve() or not (base_folder / "config.json").is_file():
-            raise RuntimeError("מודל הבסיס של מתאם LoRA אינו נמצא בתיקיית models/pretrained.")
+        base_folder = Path(adapter_info.get("base_model_name_or_path", "")).expanduser().resolve()
+        if not base_folder.is_dir() or not (base_folder / "config.json").is_file():
+            raise RuntimeError("תיקיית מודל הבסיס של מתאם LoRA אינה זמינה או שחסר config.json.")
     else:
         folder = _folder(model_id)
         base_folder = folder
