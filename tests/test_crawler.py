@@ -15,6 +15,12 @@ class CrawlerTests(unittest.TestCase):
         self.assertIsNone(crawler.normalize_url("https://example.com", "javascript:alert(1)"))
         self.assertIsNone(crawler.normalize_url("https://example.com", "https://user:pass@example.com/"))
 
+    def test_rejects_loopback_and_private_addresses(self):
+        with self.assertRaises(ValueError):
+            crawler._assert_public_host("127.0.0.1")
+        with self.assertRaises(ValueError):
+            crawler._assert_public_host("192.168.1.10")
+
     def test_rejects_nonstandard_ports(self):
         self.assertIsNone(crawler.normalize_url("https://example.com", "https://example.com:8080/"))
 
