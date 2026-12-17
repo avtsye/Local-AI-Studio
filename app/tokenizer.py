@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-def train(text, vocab_size=512):
+def train(text, vocab_size=512, progress=None):
     # Start with Unicode characters; merge frequent adjacent pairs.
     tokens = list(text)
     merges = []
@@ -31,12 +31,17 @@ def train(text, vocab_size=512):
                 out.append(tokens[i])
                 i += 1
         tokens = out
+        if progress and (len(merges) % 8 == 0):
+            progress(len(merges), target)
+    if progress:
+        progress(len(merges), target)
     vocab = sorted(symbols)
     return {"version": 1, "vocab": vocab, "merges": merges}
 
-def encode(text, tokenizer):
+def encode(text, tokenizer, progress=None):
     tokens = list(text)
-    for left, right, merged in tokenizer["merges"]:
+    total = max(1, len(tokenizer["merges"]))
+    for index, (left, right, merged) in enumerate(tokenizer["merges"], 1):
         out, i = [], 0
         while i < len(tokens):
             if i + 1 < len(tokens) and tokens[i] == left and tokens[i+1] == right:
@@ -46,6 +51,8 @@ def encode(text, tokenizer):
                 out.append(tokens[i])
                 i += 1
         tokens = out
+        if progress and (index % 8 == 0 or index == total):
+            progress(index, total)
     ids = {token: i for i, token in enumerate(tokenizer["vocab"])}
     return [ids.get(token, ids.get(token[0], 0)) for token in tokens]
 
