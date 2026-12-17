@@ -1,6 +1,6 @@
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-import json, urllib.parse, datetime, sys, threading, csv, io, re, traceback, random, zipfile, math
+import json, urllib.parse, datetime, sys, threading, csv, io, re, traceback, random, zipfile, math, hashlib
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
@@ -93,6 +93,45 @@ def extract_text(raw, fmt):
                 out.append(item)
         return "\n".join(out)
     return raw
+
+def write_model_manifest(folder):
+    """Create a SHA-256 manifest for a native model bundle."""
+    folder = Path(folder)
+    files = {}
+    for path in sorted(folder.iterdir()):
+        if path.is_file() and path.name not in {"manifest.json", "manifest.json.saving"}:
+            digest = hashlib.sha256()
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            files[path.name] = {"sha256": digest.hexdigest(), "bytes": path.stat().st_size}
+    manifest = {"schema_version": 1, "model_id": folder.name, "files": files}
+    target = folder / "manifest.json"
+    temporary = target.with_name(target.name + ".saving")
+    temporary.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(target)
+    return manifest
+
+
+def verify_model_manifest(folder):
+    """Verify file hashes when a manifest exists; keep legacy models loadable."""
+    folder = Path(folder)
+    path = folder / "manifest.json"
+    if not path.is_file():
+        return {"verified": False, "legacy": True}
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    for name, expected in manifest.get("files", {}).items():
+        candidate = (folder / name).resolve()
+        if candidate.parent != folder.resolve() or not candidate.is_file():
+            raise RuntimeError("קובץ חסר או נתיב לא תקין במניפסט המודל.")
+        digest = hashlib.sha256()
+        with candidate.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != expected.get("sha256") or candidate.stat().st_size != expected.get("bytes"):
+            raise RuntimeError(f"אימות שלמות המודל נכשל בקובץ {name}.")
+    return {"verified": True, "legacy": False}
+
 
 def atomic_torch_save(torch, payload, target):
     """Write checkpoints through a sibling temporary file and atomic replace."""
@@ -283,7 +322,8 @@ def train_worker(config):
                     "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
                     "vocab_size": len(vocab)}, outdir / "checkpoint.pt")
         bpe.save(tokenizer, outdir / "tokenizer.json")
-        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-BPE", "language": "hebrew", "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": start_step + completed_steps, "final_loss": float(loss.item()), "validation_loss": validation_loss, "perplexity": validation_perplexity, "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
+        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-BPE", "language": "hebrew", "version": 1, "parent_model": resume_id, "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": start_step + completed_steps, "final_loss": float(loss.item()), "validation_loss": validation_loss, "perplexity": validation_perplexity, "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_model_manifest(outdir)
         stopped = STOP_EVENT.is_set()
         with TRAIN_LOCK:
             TRAIN_STATE.update({"running": False, "status": "stopped" if stopped else "completed", "message": "האימון נעצר ונשמר checkpoint שניתן להמשיך ממנו." if stopped else "האימון הסתיים ונשמר checkpoint.", "step": completed_steps, "model_id": model_id, "loss": round(float(loss.item()), 4), "validation_loss": validation_loss, "perplexity": validation_perplexity})
@@ -396,6 +436,7 @@ def load_model(model_id):
     checkpoint_path = folder / "checkpoint.pt"
     if not checkpoint_path.exists():
         raise RuntimeError("לא נמצא checkpoint למודל.")
+    verify_model_manifest(folder)
     ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     tokenizer = ckpt.get("tokenizer")
     legacy_chars = ckpt.get("chars")
@@ -502,8 +543,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(404, {"error": "לא נמצא מודל לייצוא."})
                 return
             buffer = io.BytesIO()
+            write_model_manifest(folder)
             with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-                for name in ("checkpoint.pt", "model.json", "tokenizer.json", "training-history.jsonl"):
+                for name in ("checkpoint.pt", "model.json", "tokenizer.json", "training-history.jsonl", "manifest.json"):
                     file_path = folder / name
                     if file_path.is_file():
                         archive.write(file_path, arcname=name)
