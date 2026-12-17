@@ -761,6 +761,13 @@ class Handler(BaseHTTPRequestHandler):
                 target=DATASETS/f"{name}-{stamp}.{fmt}"
                 target.write_text(content,encoding="utf-8")
                 self.send_json(201,{"saved":target.name,"characters":len(content)})
+            elif path == "/api/register-model":
+                model_name = safe_name(body.get("name", ""))
+                model_path = str(body.get("path", "")).strip()
+                if not model_name or not model_path:
+                    raise ValueError("הזן שם למודל ונתיב תיקייה מקומי.")
+                model_id = external_runtime.register_model(model_name, model_path)
+                self.send_json(200, {"success": True, "model_id": model_id})
             elif path == "/api/model-duplicate":
                 source_id = str(body.get("model_id", "")).strip()
                 new_id = safe_name(body.get("new_model_id", ""))
@@ -786,7 +793,9 @@ class Handler(BaseHTTPRequestHandler):
                 model_id = str(body.get("model_id", "")).strip()
                 if TRAIN_STATE.get("running") and TRAIN_STATE.get("model_id") == model_id:
                     raise ValueError("אי אפשר למחוק מודל בזמן שהוא נמצא באימון.")
-                if model_id.startswith("adapter-"):
+                if model_id.startswith("external-"):
+                    external_runtime.unregister_model(model_id)
+                elif model_id.startswith("adapter-"):
                     base = external_runtime.ADAPTERS.resolve()
                     target = (external_runtime.ADAPTERS / safe_name(model_id[len("adapter-"):])).resolve()
                     if target.parent != base or not (target / "adapter_config.json").is_file():
