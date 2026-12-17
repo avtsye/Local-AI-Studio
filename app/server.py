@@ -467,9 +467,9 @@ def load_model(model_id):
     model.eval()
     return torch, model, tokenizer, vocab, block
 
-def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
+def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, stop_sequences=None):
     if str(model_id).startswith(("external-", "adapter-")):
-        return external_runtime.generate(model_id, prompt, max_tokens, temperature, top_p)
+        return external_runtime.generate(model_id, prompt, max_tokens, temperature, top_p, stop_sequences=stop_sequences)
     torch, model, tokenizer, vocab, block = load_model(model_id)
     if tokenizer:
         ids = bpe.encode(prompt, tokenizer)
@@ -493,7 +493,11 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
             next_id = int(torch.multinomial(probs, num_samples=1).item())
             result.append(next_id)
     generated_ids = result[len(ids):]
-    return bpe.decode(generated_ids, tokenizer) if tokenizer else "".join(vocab[i] for i in generated_ids)
+    answer = bpe.decode(generated_ids, tokenizer) if tokenizer else "".join(vocab[i] for i in generated_ids)
+    for stop_text in (stop_sequences or []):
+        if stop_text and stop_text in answer:
+            answer = answer.split(stop_text, 1)[0]
+    return answer
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "LocalAIStudio/0.8"
@@ -772,7 +776,9 @@ class Handler(BaseHTTPRequestHandler):
                     "formal": "ענה בסגנון רשמי, מדויק וענייני."
                 }.get(style, "")
                 model_prompt = (style_guidance + "\n\n" + prompt) if style_guidance else prompt
-                messages = previous[-20:] + [{"role": "user", "content": model_prompt}]
+                system_prompt = str(body.get("system_prompt", "")).strip()[:2000]
+                stop_sequences = [value.strip() for value in str(body.get("stop_sequences", "")).splitlines() if value.strip()][:8]
+                messages = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + previous[-20:] + [{"role": "user", "content": model_prompt}]
                 started = False
                 def emit(event):
                     payload = ("data: " + json.dumps(event, ensure_ascii=False) + "\n\n").encode("utf-8")
@@ -789,11 +795,12 @@ class Handler(BaseHTTPRequestHandler):
                         answer = external_runtime.generate(
                             model_id, model_prompt, body.get("max_tokens", 160),
                             body.get("temperature", 0.8), body.get("top_p", 0.9),
-                            messages=messages, stream_callback=lambda chunk: emit({"chunk": chunk})
+                            messages=messages, stream_callback=lambda chunk: emit({"chunk": chunk}),
+                            stop_sequences=stop_sequences
                         )
                     else:
-                        transcript = "\n".join(("משתמש: " if item["role"] == "user" else "עוזר: ") + item["content"] for item in messages)
-                        answer = generate(model_id, transcript + "\nעוזר:", body.get("max_tokens", 160), body.get("temperature", 0.8), body.get("top_p", 0.9))
+                        transcript = "\n".join(("הנחיות מערכת: " if item["role"] == "system" else "משתמש: " if item["role"] == "user" else "עוזר: ") + item["content"] for item in messages)
+                        answer = generate(model_id, transcript + "\nעוזר:", body.get("max_tokens", 160), body.get("temperature", 0.8), body.get("top_p", 0.9), stop_sequences=stop_sequences)
                         for offset in range(0, len(answer), 24):
                             emit({"chunk": answer[offset:offset + 24]})
                     stamp = datetime.datetime.now().isoformat(timespec="seconds")
@@ -835,12 +842,14 @@ class Handler(BaseHTTPRequestHandler):
                     "formal": "ענה בסגנון רשמי, מדויק וענייני."
                 }.get(style, "")
                 model_prompt = (style_guidance + "\n\n" + prompt) if style_guidance else prompt
-                messages = previous[-20:] + [{"role": "user", "content": model_prompt}]
+                system_prompt = str(body.get("system_prompt", "")).strip()[:2000]
+                stop_sequences = [value.strip() for value in str(body.get("stop_sequences", "")).splitlines() if value.strip()][:8]
+                messages = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + previous[-20:] + [{"role": "user", "content": model_prompt}]
                 if model_id.startswith(("external-", "adapter-")):
-                    answer = external_runtime.generate(model_id, model_prompt, body.get("max_tokens",160), body.get("temperature",0.8), body.get("top_p",0.9), messages=messages)
+                    answer = external_runtime.generate(model_id, model_prompt, body.get("max_tokens",160), body.get("temperature",0.8), body.get("top_p",0.9), messages=messages, stop_sequences=stop_sequences)
                 else:
-                    transcript = "\n".join(("משתמש: " if x["role"] == "user" else "עוזר: ") + x["content"] for x in messages)
-                    answer = generate(model_id, transcript + "\nעוזר:", body.get("max_tokens",160), body.get("temperature",0.8), body.get("top_p",0.9))
+                    transcript = "\n".join(("הנחיות מערכת: " if x["role"] == "system" else "משתמש: " if x["role"] == "user" else "עוזר: ") + x["content"] for x in messages)
+                    answer = generate(model_id, transcript + "\nעוזר:", body.get("max_tokens",160), body.get("temperature",0.8), body.get("top_p",0.9), stop_sequences=stop_sequences)
                 stamp = datetime.datetime.now().isoformat(timespec="seconds")
                 with history_file.open("a", encoding="utf-8") as chat_file:
                     chat_file.write(json.dumps({"role":"user","content":prompt,"timestamp":stamp}, ensure_ascii=False) + "\n")
