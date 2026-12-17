@@ -12,25 +12,34 @@ permissions:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Set up Python
+      - name: Set up Python 3.13
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
       - name: Compile Python files
         run: python -m py_compile app/server.py app/tokenizer.py app/external_runtime.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Verify required project files
+      - name: Verify Python 3.13 setup scripts
+        shell: pwsh
         run: |
-          test -f README.md
-          test -f README_HE.md
-          test -f run.bat
-          test -f install_offline.bat
-          test -f app/index.html
-          test -f app/tokenizer.py
-          test -f app/external_runtime.py
-          test -f PROJECT_PLAN_HE.md
+          Select-String -Path install_scratch.bat -Pattern 'py -3.13'
+          Select-String -Path run.bat -Pattern 'py -3.13'
+          Select-String -Path install_offline.bat -Pattern 'py -3.13'
+          Select-String -Path requirements-offline.txt -Pattern 'torch>=2.6'
+      - name: Verify required project files
+        shell: pwsh
+        run: |
+          if (!(Test-Path README.md)) { throw "README.md missing" }
+          if (!(Test-Path README_HE.md)) { throw "README_HE.md missing" }
+          if (!(Test-Path run.bat)) { throw "run.bat missing" }
+          if (!(Test-Path install_scratch.bat)) { throw "install_scratch.bat missing" }
+          if (!(Test-Path install_offline.bat)) { throw "install_offline.bat missing" }
+          if (!(Test-Path app/index.html)) { throw "app/index.html missing" }
+          if (!(Test-Path app/tokenizer.py)) { throw "app/tokenizer.py missing" }
+          if (!(Test-Path app/external_runtime.py)) { throw "app/external_runtime.py missing" }
+          if (!(Test-Path PROJECT_PLAN_HE.md)) { throw "PROJECT_PLAN_HE.md missing" }
