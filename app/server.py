@@ -176,26 +176,99 @@ def status_payload():
         "training": dict(TRAIN_STATE)
     }
 
-def prepare_corpus():
-    seen, paragraphs = set(), []
-    for path in dataset_files():
-        raw = path.read_text(encoding="utf-8", errors="replace")
-        if path.suffix.lower() == ".jsonl":
-            raw = extract_text(raw, "jsonl")
-        for paragraph in re.split(r"\n\s*\n", raw):
-            text = re.sub(r"\s+", " ", paragraph).strip()
-            if len(text) < 2:
+def _dataset_records(path):
+    """Yield (source identity, text) records without discarding crawler provenance."""
+    raw = path.read_text(encoding="utf-8", errors="replace")
+    suffix = path.suffix.lower()
+    if suffix == ".jsonl":
+        for line_no, line in enumerate(raw.splitlines(), 1):
+            if not line.strip():
                 continue
-            key = text.casefold()
-            if key not in seen:
-                seen.add(key)
-                paragraphs.append(text)
-    corpus = "\n\n".join(paragraphs)
-    target = PROCESSED / "corpus.txt"
-    target.write_text(corpus, encoding="utf-8")
-    return {"documents": len(dataset_files()), "unique_paragraphs": len(paragraphs),
-            "characters": len(corpus), "bytes": target.stat().st_size,
-            "corpus_path": str(target.relative_to(ROOT))}
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"שגיאת JSONL בשורה {line_no} בקובץ {path.name}: {exc.msg}")
+            if isinstance(item, dict):
+                source = str(item.get("source_url") or item.get("source_id") or path.name)
+                messages = item.get("messages")
+                if isinstance(messages, list):
+                    turns = []
+                    for message in messages:
+                        if isinstance(message, dict) and isinstance(message.get("content"), str) and message["content"].strip():
+                            turns.append(str(message.get("role", "user")) + ": " + message["content"].strip())
+                    text = "\n".join(turns)
+                else:
+                    text = item.get("text", item.get("content", item.get("prompt", "")))
+                if text:
+                    yield source, str(text)
+            elif isinstance(item, str) and item.strip():
+                yield path.name, item
+    elif suffix == ".csv":
+        rows = csv.DictReader(io.StringIO(raw))
+        for row in rows:
+            source = str(row.get("source_url") or row.get("source_id") or path.name)
+            values = [str(value).strip() for key, value in row.items() if value and key not in {"source_url", "source_id"}]
+            if values:
+                yield source, " ".join(values)
+    else:
+        yield path.name, raw
+
+
+def prepare_corpus():
+    seen, records = set(), []
+    for path in dataset_files():
+        for source, raw_text in _dataset_records(path):
+            for paragraph in re.split(r"\n\s*\n", raw_text):
+                text = re.sub(r"\s+", " ", paragraph).strip()
+                if len(text) < 2:
+                    continue
+                key = text.casefold()
+                if key not in seen:
+                    seen.add(key)
+                    records.append({"source": source, "text": text})
+
+    if not records:
+        raise ValueError("לא נמצאו פסקאות טקסט תקינות במאגרי הנתונים.")
+    sources = {item["source"] for item in records}
+    if len(sources) > 1:
+        split = dataset_tools.stable_source_split(records, validation_fraction=0.1, test_fraction=0.05)
+        train_records, validation_records, test_records = split["train"], split["validation"], split["test"]
+    else:
+        # Single-file fallback: deterministic paragraph hashing; this is not
+        # source-isolated, and the metadata reports that distinction.
+        ordered = sorted(records, key=lambda item: hashlib.sha256(item["text"].encode("utf-8")).hexdigest())
+        validation_count = max(1, int(len(ordered) * 0.1)) if len(ordered) >= 2 else 0
+        test_count = max(1, int(len(ordered) * 0.05)) if len(ordered) >= 20 else 0
+        if validation_count + test_count >= len(ordered):
+            test_count = 0
+        train_end = len(ordered) - validation_count - test_count
+        train_records = ordered[:train_end]
+        validation_records = ordered[train_end:train_end + validation_count]
+        test_records = ordered[train_end + validation_count:]
+    if not train_records:
+        train_records, validation_records = records, []
+    split_strategy = "source" if len(sources) > 1 else "paragraph_hash_fallback"
+
+    def write_text(name, items):
+        target = PROCESSED / name
+        temporary = target.with_name(target.name + ".saving")
+        temporary.write_text("\n\n".join(item["text"] for item in items), encoding="utf-8")
+        temporary.replace(target)
+        return target
+
+    train_path = write_text("corpus.txt", train_records)
+    validation_path = write_text("corpus-validation.txt", validation_records)
+    test_path = write_text("corpus-test.txt", test_records)
+    return {
+        "documents": len(dataset_files()), "unique_paragraphs": len(records),
+        "train_paragraphs": len(train_records), "validation_paragraphs": len(validation_records),
+        "test_paragraphs": len(test_records), "split_strategy": split_strategy,
+        "characters": sum(len(item["text"]) for item in train_records),
+        "bytes": train_path.stat().st_size,
+        "corpus_path": str(train_path.relative_to(ROOT)),
+        "validation_path": str(validation_path.relative_to(ROOT)),
+        "test_path": str(test_path.relative_to(ROOT)),
+    }
 
 def train_worker(config):
     global TRAIN_STATE
@@ -210,10 +283,12 @@ def train_worker(config):
             raise RuntimeError("PyTorch אינו מותקן. יש להתקין חבילת PyTorch מתאימה במצב לא מקוון.")
         torch.set_num_threads(max(1, min(4, (torch.get_num_threads() or 1))))
         corpus_path = PROCESSED / "corpus.txt"
-        if not corpus_path.exists():
-            stage("שלב 2/6: יוצר מאגר טקסט מעובד…")
+        validation_path = PROCESSED / "corpus-validation.txt"
+        if not corpus_path.exists() or not validation_path.exists():
+            stage("שלב 2/6: יוצר מאגרי אימון ואימות לפי מקור…")
             prepare_corpus()
         text = corpus_path.read_text(encoding="utf-8")
+        validation_text = validation_path.read_text(encoding="utf-8") if validation_path.exists() else ""
         if len(text) < 300:
             raise RuntimeError("נדרשים לפחות 300 תווים במאגר כדי להתחיל ניסוי אימון.")
         stage(f"שלב 3/6: בונה Tokenizer מתוך {len(text):,} תווים…")
@@ -227,8 +302,10 @@ def train_worker(config):
             if done == total or done % 32 == 0:
                 stage(f"שלב 4/6: המרת הטקסט — {done}/{total}")
         encoded = bpe.encode(text, tokenizer, encode_progress)
+        validation_encoded = bpe.encode(validation_text, tokenizer) if len(validation_text) >= 2 else []
         stage("שלב 5/6: מכין את המודל והנתונים לאימון…")
         data = torch.tensor(encoded, dtype=torch.long)
+        validation_data = torch.tensor(validation_encoded, dtype=torch.long) if validation_encoded else data
         block = min(int(config.get("block_size", 64)), 128, len(data) - 2)
         batch = min(int(config.get("batch_size", 8)), 16)
         steps = min(max(int(config.get("max_steps", 100)), 10), 2000)
@@ -273,9 +350,8 @@ def train_worker(config):
         if checkpoint and checkpoint.get("optimizer_state"):
             optimizer.load_state_dict(checkpoint["optimizer_state"])
         start_step = int(checkpoint.get("global_step", 0)) if checkpoint else 0
-        split = max(1, int(len(data) * 0.9))
-        train_data = data[:split] if split > block + 2 else data
-        val_data = data[split:] if len(data) - split > block + 2 else train_data
+        train_data = data
+        val_data = validation_data if len(validation_data) > block + 2 else train_data
         def sample(source):
             ix = torch.randint(0, len(source) - block - 1, (batch,))
             x = torch.stack([source[i:i+block] for i in ix])
