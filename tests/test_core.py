@@ -115,6 +115,17 @@ class PersistenceTests(unittest.TestCase):
             server.atomic_torch_save(FakeTorch, {"value": "new"}, target)
             self.assertEqual(target.read_text(encoding="utf-8"), "new")
 
+    def test_external_model_memory_estimate_uses_local_config(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "config.json").write_text(json.dumps({
+                "hidden_size": 4096, "num_hidden_layers": 32,
+                "vocab_size": 32000, "intermediate_size": 11008
+            }), encoding="utf-8")
+            estimate = external_runtime.estimate_model_memory_mb(folder, training=True)
+            self.assertIsNotNone(estimate)
+            self.assertGreater(estimate, 10000)
+
     def test_adapter_manifest_detects_tampering(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
