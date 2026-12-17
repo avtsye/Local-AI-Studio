@@ -4,7 +4,10 @@ __pycache__/
 .venv/
 venv/
 .env
-data/datasets/*.txt
+data/datasets/*
+!data/datasets/.keep
+data/processed/*
+!data/processed/.keep
 models/*
 !models/.keep
 offline_packages/*.whl
