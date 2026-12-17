@@ -1,5 +1,7 @@
-torch>=2.4,<3
-transformers>=4.45,<5
-accelerate>=0.34,<2
-safetensors>=0.4,<1
-peft>=0.12,<1
+# Python 3.13 x64 on Windows
+# PyTorch 2.6+ is required for official Python 3.13 wheel support.
+torch>=2.6,<3
+transformers>=4.49,<5
+accelerate>=1.2,<2
+safetensors>=0.5,<1
+peft>=0.14,<1
