@@ -766,6 +766,8 @@ class Handler(BaseHTTPRequestHandler):
                 new_id = safe_name(body.get("new_model_id", ""))
                 source = (MODELS / safe_name(source_id)).resolve()
                 target = (MODELS / new_id).resolve()
+                if TRAIN_STATE.get("running") and TRAIN_STATE.get("model_id") == source_id:
+                    raise ValueError("אי אפשר לשכפל מודל בזמן שהוא נמצא באימון.")
                 if not source_id or source_id.startswith(("external-", "adapter-")) or not (source / "model.json").is_file():
                     raise ValueError("אפשר לשכפל כרגע רק מודל Scratch מקומי.")
                 if target.parent != MODELS.resolve() or target.exists():
