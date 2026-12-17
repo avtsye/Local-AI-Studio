@@ -1,0 +1,80 @@
+"""Local hardware and project health diagnostics; standard-library only."""
+import os
+import platform
+import shutil
+import sys
+from pathlib import Path
+
+
+def _available_memory_mb():
+    """Return available physical RAM in MB on Windows/Linux, or None."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            class MemoryStatus(ctypes.Structure):
+                _fields_ = [
+                    ("length", ctypes.c_ulong),
+                    ("memory_load", ctypes.c_ulong),
+                    ("total_phys", ctypes.c_ulonglong),
+                    ("avail_phys", ctypes.c_ulonglong),
+                    ("total_page_file", ctypes.c_ulonglong),
+                    ("avail_page_file", ctypes.c_ulonglong),
+                    ("total_virtual", ctypes.c_ulonglong),
+                    ("avail_virtual", ctypes.c_ulonglong),
+                    ("avail_extended_virtual", ctypes.c_ulonglong),
+                ]
+            status = MemoryStatus()
+            status.length = ctypes.sizeof(MemoryStatus)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return round(status.avail_phys / (1024 * 1024))
+        except Exception:
+            return None
+    try:
+        pages = os.sysconf("SC_AVPHYS_PAGES")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        return round(pages * page_size / (1024 * 1024))
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def collect(root, required_free_mb=1024):
+    """Collect conservative local diagnostics without making network requests."""
+    root = Path(root).resolve()
+    usage = shutil.disk_usage(root)
+    free_mb = round(usage.free / (1024 * 1024))
+    available_mb = _available_memory_mb()
+    checks = {
+        "python_supported": sys.version_info >= (3, 11),
+        "project_directory_writable": os.access(root, os.W_OK),
+        "disk_space_recommended": free_mb >= required_free_mb,
+        "memory_information_available": available_mb is not None,
+    }
+    return {
+        "platform": platform.platform(),
+        "python": platform.python_version(),
+        "architecture": platform.machine(),
+        "processor": platform.processor() or "unknown",
+        "memory_available_mb": available_mb,
+        "disk_free_mb": free_mb,
+        "disk_total_mb": round(usage.total / (1024 * 1024)),
+        "checks": checks,
+        "warnings": [
+            "Available memory is an estimate and can change while training runs."
+        ] if available_mb is not None else [
+            "Physical memory could not be measured on this system."
+        ],
+    }
+
+
+def estimate_scratch_memory_mb(vocab_size, embedding_dim, block_size, layers, batch_size):
+    """A conservative rough estimate, not a guarantee of training fit."""
+    values = [int(vocab_size), int(embedding_dim), int(block_size), int(layers), int(batch_size)]
+    if any(value <= 0 for value in values):
+        raise ValueError("All model dimensions must be positive.")
+    vocab, width, block, depth, batch = values
+    # Parameters and gradients are only a lower-bound component. Activations,
+    # optimizer state, Python, and PyTorch add overhead.
+    parameters = vocab * width * 2 + block * width + depth * (12 * width * width) + vocab * width
+    parameter_bytes = parameters * 4
+    activation_bytes = batch * block * width * (depth * 8 + 8) * 4
+    return round((parameter_bytes * 3 + activation_bytes) / (1024 * 1024), 1)
