@@ -8,6 +8,7 @@ import tokenizer as bpe
 import external_runtime
 import diagnostics
 import evaluation
+import crawler
 DATASETS = ROOT / "data" / "datasets"
 PROCESSED = ROOT / "data" / "processed"
 MODELS = ROOT / "models"
@@ -25,6 +26,8 @@ TRAIN_STATE = {"running": False, "status": "idle", "message": "טרם הופעל
 MODEL_CACHE = {}
 EVALUATION_LOCK = threading.Lock()
 EVALUATION_STATE = {"running": False, "status": "idle", "message": "טרם הופעלה בדיקה", "report": None, "error": None}
+CRAWL_LOCK = threading.Lock()
+CRAWL_STATE = {"running": False, "status": "idle", "message": "טרם הופעלה סריקה", "pages": 0, "max_pages": 0, "dataset": None, "error": None}
 
 def dataset_files():
     return sorted(p for p in DATASETS.iterdir() if p.is_file() and p.suffix.lower() in (".txt", ".csv", ".jsonl"))
@@ -289,6 +292,48 @@ def train_worker(config):
             TRAIN_STATE.update({"running": False, "status": "error", "message": str(exc)})
         (LOGS / "training-error.log").write_text(traceback.format_exc(), encoding="utf-8")
 
+def crawl_worker(config):
+    try:
+        def progress(count, total, url):
+            with CRAWL_LOCK:
+                CRAWL_STATE.update({
+                    "pages": count, "max_pages": total,
+                    "message": f"נאספו {count} מתוך עד {total} עמודים: {url[:100]}"
+                })
+        result = crawler.crawl_site(
+            config["url"], max_pages=config["max_pages"],
+            max_depth=config["max_depth"], delay_seconds=config["delay_seconds"],
+            timeout=config["timeout"], progress=progress
+        )
+        if not result["pages"]:
+            raise RuntimeError("לא נאסף טקסט שמיש. בדוק robots.txt, עומק סריקה וכתובת האתר.")
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        import hashlib
+        host_key = hashlib.sha256(result["start_url"].encode("utf-8")).hexdigest()[:10]
+        filename = f"site-{host_key}-{stamp}.jsonl"
+        target = DATASETS / filename
+        temporary = target.with_name(target.name + ".saving")
+        with temporary.open("w", encoding="utf-8") as handle:
+            for page in result["pages"]:
+                row = {
+                    "text": page["text"], "source_url": page["url"],
+                    "title": page["title"], "depth": page["depth"],
+                    "collected_at": datetime.datetime.now().isoformat(timespec="seconds")
+                }
+                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+        temporary.replace(target)
+        with CRAWL_LOCK:
+            CRAWL_STATE.update({
+                "running": False, "status": "completed",
+                "message": f"הסריקה הסתיימה: {len(result['pages'])} עמודים נשמרו.",
+                "pages": len(result["pages"]), "dataset": filename,
+                "skipped": len(result["skipped"]), "error": None
+            })
+    except Exception as exc:
+        with CRAWL_LOCK:
+            CRAWL_STATE.update({"running": False, "status": "error", "message": str(exc), "error": str(exc)})
+
+
 def evaluation_worker(config):
     global EVALUATION_STATE
     try:
@@ -472,6 +517,8 @@ class Handler(BaseHTTPRequestHandler):
             payload = dict(EVALUATION_STATE)
             payload["reports"] = reports[:30]
             self.send_json(200, payload)
+        elif path == "/api/crawl":
+            self.send_json(200, dict(CRAWL_STATE))
         elif path == "/api/conversations":
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             model_id = query.get("model_id", [""])[0]
@@ -546,6 +593,21 @@ class Handler(BaseHTTPRequestHandler):
                     TRAIN_STATE.update({"running":True,"status":"running","message":"מכין אימון…","step":0,"max_steps":min(max(int(body.get("max_steps",100)),10),2000),"loss":None,"validation_loss":None,"perplexity":None,"model_id":None})
                 threading.Thread(target=train_worker,args=(body,),daemon=True).start()
                 self.send_json(202,{"started":True,"message":"האימון התחיל ברקע."})
+            elif path == "/api/crawl":
+                url = str(body.get("url", "")).strip()
+                if not url: raise ValueError("הזן כתובת אתר לסריקה.")
+                config = {
+                    "url": url,
+                    "max_pages": min(max(int(body.get("max_pages", 30)), 1), 1000),
+                    "max_depth": min(max(int(body.get("max_depth", 2)), 0), 10),
+                    "delay_seconds": min(max(float(body.get("delay_seconds", 1.0)), 0.5), 5.0),
+                    "timeout": min(max(int(body.get("timeout", 12)), 3), 30),
+                }
+                with CRAWL_LOCK:
+                    if CRAWL_STATE["running"]: raise ValueError("כבר מתבצעת סריקה.")
+                    CRAWL_STATE.update({"running": True, "status": "running", "message": "בודק robots.txt ומתחיל סריקה…", "pages": 0, "max_pages": config["max_pages"], "dataset": None, "error": None})
+                threading.Thread(target=crawl_worker, args=(config,), daemon=True).start()
+                self.send_json(202, {"started": True, "message": "הסריקה התחילה. החיבור לאתר מתבצע רק משום שביקשת להתחיל סריקה."})
             elif path == "/api/evaluate":
                 model_id = str(body.get("model_id", "")).strip()
                 dataset_name = Path(str(body.get("dataset_name", ""))).name
