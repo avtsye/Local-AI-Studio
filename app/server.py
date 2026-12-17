@@ -107,20 +107,35 @@ def prepare_corpus():
 
 def train_worker(config):
     global TRAIN_STATE
+    def stage(message):
+        with TRAIN_LOCK:
+            TRAIN_STATE.update({"message": message, "phase_updated": datetime.datetime.now().isoformat(timespec="seconds")})
+        print("[Local AI Studio] " + message, flush=True)
     try:
+        stage("שלב 1/6: טוען את מאגר האימון…")
         torch = get_torch()
         if torch is None:
             raise RuntimeError("PyTorch אינו מותקן. יש להתקין חבילת PyTorch מתאימה במצב לא מקוון.")
         torch.set_num_threads(max(1, min(4, (torch.get_num_threads() or 1))))
         corpus_path = PROCESSED / "corpus.txt"
         if not corpus_path.exists():
+            stage("שלב 2/6: יוצר מאגר טקסט מעובד…")
             prepare_corpus()
         text = corpus_path.read_text(encoding="utf-8")
         if len(text) < 300:
             raise RuntimeError("נדרשים לפחות 300 תווים במאגר כדי להתחיל ניסוי אימון.")
-        tokenizer = bpe.train(text, int(config.get("vocab_size", 512)))
+        stage(f"שלב 3/6: בונה Tokenizer מתוך {len(text):,} תווים…")
+        def tokenizer_progress(done, total):
+            if done == total or done % 32 == 0:
+                stage(f"שלב 3/6: בניית Tokenizer — {done}/{total} מיזוגים")
+        tokenizer = bpe.train(text, int(config.get("vocab_size", 512)), tokenizer_progress)
         vocab = tokenizer["vocab"]
-        encoded = bpe.encode(text, tokenizer)
+        stage("שלב 4/6: ממיר את הטקסט למספרים (Token IDs)…")
+        def encode_progress(done, total):
+            if done == total or done % 32 == 0:
+                stage(f"שלב 4/6: המרת הטקסט — {done}/{total}")
+        encoded = bpe.encode(text, tokenizer, encode_progress)
+        stage("שלב 5/6: מכין את המודל והנתונים לאימון…")
         data = torch.tensor(encoded, dtype=torch.long)
         block = min(int(config.get("block_size", 64)), 128, len(data) - 2)
         batch = min(int(config.get("batch_size", 8)), 16)
@@ -151,6 +166,7 @@ def train_worker(config):
                 loss = torch.nn.functional.cross_entropy(logits.reshape(-1, len(vocab)), targets.reshape(-1)) if targets is not None else None
                 return logits, loss
         model = TinyGPT()
+        stage("שלב 6/6: המודל מוכן; מתחיל אימון…")
         resume_id = config.get("resume_model")
         checkpoint = None
         if resume_id:
@@ -176,6 +192,8 @@ def train_worker(config):
         model.train()
         completed_steps = 0
         for step in range(1, steps + 1):
+            if step == 1:
+                stage(f"האימון התחיל: צעד 1 מתוך {steps}")
             if STOP_EVENT.is_set():
                 break
             xb, yb = sample(train_data)
