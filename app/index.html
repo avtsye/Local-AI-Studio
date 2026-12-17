@@ -139,7 +139,8 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <footer>Local AI Studio 0.8.0 · ממשק מקומי · אימון דורש התקנת PyTorch תואם במצב לא מקוון.</footer>
 </main>
 <script>
-const $=id=>document.getElementById(id);\nlet activeConversationId='default';
+const $=id=>document.getElementById(id);
+let activeConversationId='default';
 async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const d=await r.json();if(!r.ok)throw new Error(d.error||'הפעולה נכשלה');return d}
 function addChat(who,txt){const line=document.createElement('div');line.className='chatline';const b=document.createElement('b');b.textContent=who;const span=document.createElement('span');span.textContent=txt;line.append(b,span);$('chatlog').append(line);$('chatlog').scrollTop=$('chatlog').scrollHeight;return span}
 async function refresh(){
