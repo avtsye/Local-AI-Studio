@@ -1,29 +1,241 @@
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-import json, urllib.parse, datetime, sys, threading
+import json, urllib.parse, datetime, sys, threading, csv, io, re, traceback, random
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
-DATASETS = DATA / "datasets"
+DATASETS = ROOT / "data" / "datasets"
+PROCESSED = ROOT / "data" / "processed"
 MODELS = ROOT / "models"
 LOGS = ROOT / "logs"
-for p in (DATASETS, MODELS, LOGS):
-    p.mkdir(parents=True, exist_ok=True)
-
+for folder in (DATASETS, PROCESSED, MODELS, LOGS):
+    folder.mkdir(parents=True, exist_ok=True)
 HOST, PORT = "127.0.0.1", 8765
 INDEX = ROOT / "app" / "index.html"
+MAX_UPLOAD = 12 * 1024 * 1024
+TRAIN_LOCK = threading.Lock()
+TRAIN_STATE = {"running": False, "status": "idle", "message": "טרם הופעל אימון", "step": 0, "max_steps": 0, "loss": None, "model_id": None}
+MODEL_CACHE = {}
 
 def dataset_files():
-    return sorted(p for p in DATASETS.glob("*.txt") if p.is_file())
+    return sorted(p for p in DATASETS.iterdir() if p.is_file() and p.suffix.lower() in (".txt", ".csv", ".jsonl"))
+
+def model_dirs():
+    return sorted(p for p in MODELS.iterdir() if p.is_dir())
+
+def safe_name(value):
+    value = "".join(c for c in str(value) if c.isalnum() or c in "-_ ").strip()
+    return (value[:48] or "model").replace(" ", "-")
+
+def extract_text(raw, fmt):
+    if fmt == "csv":
+        rows = csv.DictReader(io.StringIO(raw))
+        out = []
+        for row in rows:
+            vals = [str(v).strip() for v in row.values() if v and str(v).strip()]
+            if vals:
+                out.append(" ".join(vals))
+        return "\n".join(out)
+    if fmt == "jsonl":
+        out = []
+        for line_no, line in enumerate(raw.splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"שגיאת JSONL בשורה {line_no}: {exc.msg}")
+            if isinstance(item, dict):
+                value = item.get("text", item.get("content", item.get("prompt", "")))
+                if not value:
+                    value = " ".join(str(v) for v in item.values() if isinstance(v, (str, int, float)))
+                out.append(str(value))
+            elif isinstance(item, str):
+                out.append(item)
+        return "\n".join(out)
+    return raw
+
+def get_torch():
+    try:
+        import torch
+        return torch
+    except Exception:
+        return None
+
+def status_payload():
+    files = dataset_files()
+    total_chars = sum(len(p.read_text(encoding="utf-8", errors="replace")) for p in files)
+    torch = get_torch()
+    try:
+        import psutil
+        mem = psutil.virtual_memory()
+        memory = {"available_mb": round(mem.available / 1048576), "total_mb": round(mem.total / 1048576)}
+    except Exception:
+        memory = {"available_mb": None, "total_mb": None}
+    return {
+        "app_version": "0.2.0", "python": sys.version.split()[0],
+        "host": HOST, "port": PORT, "offline_mode": True,
+        "dataset_files": len(files), "dataset_characters": total_chars,
+        "torch": {"available": torch is not None, "version": getattr(torch, "__version__", None) if torch else None},
+        "memory": memory, "models": len(model_dirs()),
+        "training": dict(TRAIN_STATE)
+    }
+
+def prepare_corpus():
+    seen, paragraphs = set(), []
+    for path in dataset_files():
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        for paragraph in re.split(r"\n\s*\n", raw):
+            text = re.sub(r"\s+", " ", paragraph).strip()
+            if len(text) < 2:
+                continue
+            key = text.casefold()
+            if key not in seen:
+                seen.add(key)
+                paragraphs.append(text)
+    corpus = "\n\n".join(paragraphs)
+    target = PROCESSED / "corpus.txt"
+    target.write_text(corpus, encoding="utf-8")
+    return {"documents": len(dataset_files()), "unique_paragraphs": len(paragraphs),
+            "characters": len(corpus), "bytes": target.stat().st_size,
+            "corpus_path": str(target.relative_to(ROOT))}
+
+def train_worker(config):
+    global TRAIN_STATE
+    try:
+        torch = get_torch()
+        if torch is None:
+            raise RuntimeError("PyTorch אינו מותקן. יש להתקין חבילת PyTorch מתאימה במצב לא מקוון.")
+        torch.set_num_threads(max(1, min(4, (torch.get_num_threads() or 1))))
+        corpus_path = PROCESSED / "corpus.txt"
+        if not corpus_path.exists():
+            prepare_corpus()
+        text = corpus_path.read_text(encoding="utf-8")
+        if len(text) < 300:
+            raise RuntimeError("נדרשים לפחות 300 תווים במאגר כדי להתחיל ניסוי אימון.")
+        chars = sorted(set(text))
+        stoi = {ch: i for i, ch in enumerate(chars)}
+        data = torch.tensor([stoi[c] for c in text], dtype=torch.long)
+        block = min(int(config.get("block_size", 64)), 128, len(data) - 2)
+        batch = min(int(config.get("batch_size", 8)), 16)
+        steps = min(max(int(config.get("max_steps", 100)), 10), 2000)
+        width = min(max(int(config.get("embedding_dim", 64)), 32), 128)
+        heads = 4 if width % 4 == 0 else 2
+        layers = min(max(int(config.get("layers", 2)), 1), 3)
+        model_id = safe_name(config.get("model_name", "hebrew-scratch")) + "-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        outdir = MODELS / model_id
+        outdir.mkdir(parents=True, exist_ok=False)
+        class TinyGPT(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.token = torch.nn.Embedding(len(chars), width)
+                self.position = torch.nn.Embedding(block, width)
+                layer = torch.nn.TransformerEncoderLayer(d_model=width, nhead=heads, dim_feedforward=width*4, batch_first=True, dropout=0.0, activation="gelu")
+                self.blocks = torch.nn.TransformerEncoder(layer, num_layers=layers)
+                self.norm = torch.nn.LayerNorm(width)
+                self.head = torch.nn.Linear(width, len(chars))
+            def forward(self, idx, targets=None):
+                b, t = idx.shape
+                pos = torch.arange(t, device=idx.device)
+                x = self.token(idx) + self.position(pos)[None, :, :]
+                mask = torch.triu(torch.ones(t, t, device=idx.device, dtype=torch.bool), diagonal=1)
+                x = self.blocks(x, mask=mask)
+                logits = self.head(self.norm(x))
+                loss = torch.nn.functional.cross_entropy(logits.reshape(-1, len(chars)), targets.reshape(-1)) if targets is not None else None
+                return logits, loss
+        model = TinyGPT()
+        resume_id = config.get("resume_model")
+        if resume_id:
+            resume_path = (MODELS / safe_name(resume_id) / "checkpoint.pt")
+            if not resume_path.exists():
+                raise RuntimeError("לא נמצא checkpoint למודל שנבחר להמשך אימון.")
+            checkpoint = torch.load(resume_path, map_location="cpu", weights_only=False)
+            if checkpoint.get("chars") != chars or checkpoint.get("config", {}).get("embedding_dim") != width or checkpoint.get("config", {}).get("block_size") != block:
+                raise RuntimeError("המשך אימון דורש מאגר תווים והגדרות ארכיטקטורה זהים למודל המקורי.")
+            model.load_state_dict(checkpoint["state_dict"])
+        optimizer = torch.optim.AdamW(model.parameters(), lr=float(config.get("learning_rate", 0.0005)))
+        split = max(1, int(len(data) * 0.9))
+        train_data = data[:split] if split > block + 2 else data
+        val_data = data[split:] if len(data) - split > block + 2 else train_data
+        def sample(source):
+            ix = torch.randint(0, len(source) - block - 1, (batch,))
+            x = torch.stack([source[i:i+block] for i in ix])
+            y = torch.stack([source[i+1:i+block+1] for i in ix])
+            return x, y
+        model.train()
+        for step in range(1, steps + 1):
+            xb, yb = sample(train_data)
+            _, loss = model(xb, yb)
+            optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+            if step % 10 == 0 or step == 1 or step == steps:
+                with TRAIN_LOCK:
+                    TRAIN_STATE.update({"step": step, "loss": round(float(loss.item()), 4), "message": f"מאמן מודל זעיר: שלב {step} מתוך {steps}", "model_id": model_id})
+        model.eval()
+        torch.save({"state_dict": model.state_dict(), "chars": chars,
+                    "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
+                    "vocab_size": len(chars)}, outdir / "checkpoint.pt")
+        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-char", "language": "hebrew", "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": steps, "final_loss": float(loss.item()), "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
+        with TRAIN_LOCK:
+            TRAIN_STATE.update({"running": False, "status": "completed", "message": "האימון הסתיים ונשמר checkpoint.", "step": steps, "model_id": model_id, "loss": round(float(loss.item()), 4)})
+    except Exception as exc:
+        with TRAIN_LOCK:
+            TRAIN_STATE.update({"running": False, "status": "error", "message": str(exc)})
+        (LOGS / "training-error.log").write_text(traceback.format_exc(), encoding="utf-8")
+
+def load_model(model_id):
+    torch = get_torch()
+    if torch is None:
+        raise RuntimeError("PyTorch אינו מותקן.")
+    folder = MODELS / safe_name(model_id)
+    checkpoint_path = folder / "checkpoint.pt"
+    if not checkpoint_path.exists():
+        raise RuntimeError("לא נמצא checkpoint למודל.")
+    ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+    chars = ckpt["chars"]
+    cfg = ckpt["config"]
+    width, block, layers, heads = cfg["embedding_dim"], cfg["block_size"], cfg["layers"], cfg["heads"]
+    class TinyGPT(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.token = torch.nn.Embedding(len(chars), width)
+            self.position = torch.nn.Embedding(block, width)
+            layer = torch.nn.TransformerEncoderLayer(d_model=width, nhead=heads, dim_feedforward=width*4, batch_first=True, dropout=0.0, activation="gelu")
+            self.blocks = torch.nn.TransformerEncoder(layer, num_layers=layers)
+            self.norm = torch.nn.LayerNorm(width)
+            self.head = torch.nn.Linear(width, len(chars))
+        def forward(self, idx):
+            b, t = idx.shape
+            pos = torch.arange(t, device=idx.device)
+            x = self.token(idx) + self.position(pos)[None, :, :]
+            mask = torch.triu(torch.ones(t, t, device=idx.device, dtype=torch.bool), diagonal=1)
+            return self.head(self.norm(self.blocks(x, mask=mask)))
+    model = TinyGPT()
+    model.load_state_dict(ckpt["state_dict"])
+    model.eval()
+    return torch, model, {c:i for i,c in enumerate(chars)}, chars, block
+
+def generate(model_id, prompt, max_tokens=160):
+    torch, model, stoi, chars, block = load_model(model_id)
+    unknown = next(iter(stoi.values()))
+    ids = [stoi.get(c, unknown) for c in prompt[-block:]] or [unknown]
+    result = list(ids)
+    with torch.no_grad():
+        for _ in range(min(max(int(max_tokens), 1), 300)):
+            idx = torch.tensor([result[-block:]], dtype=torch.long)
+            logits = model(idx)
+            probs = torch.softmax(logits[0, -1, :], dim=-1)
+            next_id = int(torch.multinomial(probs, num_samples=1).item())
+            result.append(next_id)
+    generated = "".join(chars[i] for i in result[len(ids):])
+    return generated
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "LocalAIStudio/0.1"
-
+    server_version = "LocalAIStudio/0.2"
     def log_message(self, fmt, *args):
-        line = f"{datetime.datetime.now().isoformat(timespec='seconds')} {fmt % args}\n"
         with (LOGS / "server.log").open("a", encoding="utf-8") as f:
-            f.write(line)
-
+            f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} {fmt % args}\n")
     def send_bytes(self, code, payload, content_type="application/json; charset=utf-8"):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
@@ -32,67 +244,76 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
-
     def send_json(self, code, obj):
         self.send_bytes(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
-
+    def read_body(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > MAX_UPLOAD:
+            raise ValueError("גודל הבקשה חייב להיות עד 12MB.")
+        return json.loads(self.rfile.read(length).decode("utf-8"))
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         if path == "/":
             self.send_bytes(200, INDEX.read_bytes(), "text/html; charset=utf-8")
         elif path == "/api/status":
-            files = dataset_files()
-            total_chars = sum(len(p.read_text(encoding="utf-8", errors="replace")) for p in files)
-            try:
-                import torch
-                torch_info = {"available": True, "version": torch.__version__}
-            except Exception:
-                torch_info = {"available": False, "version": None}
-            self.send_json(200, {
-                "app_version": "0.1.0", "python": sys.version.split()[0],
-                "offline_mode": True, "host": HOST, "port": PORT,
-                "dataset_files": len(files), "dataset_characters": total_chars,
-                "torch": torch_info, "training": "not_configured",
-                "models": len([p for p in MODELS.iterdir() if p.is_dir()])
-            })
+            self.send_json(200, status_payload())
         elif path == "/api/datasets":
-            items = []
+            items=[]
             for p in dataset_files():
-                content = p.read_text(encoding="utf-8", errors="replace")
-                items.append({"name": p.name, "characters": len(content), "bytes": p.stat().st_size})
-            self.send_json(200, {"items": items})
+                items.append({"name":p.name,"bytes":p.stat().st_size,"characters":len(p.read_text(encoding="utf-8",errors="replace"))})
+            self.send_json(200, {"items":items})
+        elif path == "/api/models":
+            items=[]
+            for p in model_dirs():
+                meta=p/"model.json"
+                if meta.exists():
+                    try: items.append(json.loads(meta.read_text(encoding="utf-8")))
+                    except Exception: pass
+            self.send_json(200, {"items":items})
+        elif path == "/api/training":
+            self.send_json(200, dict(TRAIN_STATE))
         else:
-            self.send_json(404, {"error": "Not found"})
-
+            self.send_json(404, {"error":"Not found"})
     def do_POST(self):
-        if urllib.parse.urlparse(self.path).path != "/api/datasets":
-            self.send_json(404, {"error": "Not found"})
-            return
+        path=urllib.parse.urlparse(self.path).path
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length <= 0 or length > 5 * 1024 * 1024:
-                self.send_json(400, {"error": "Request must be between 1 byte and 5 MB."})
-                return
-            body = json.loads(self.rfile.read(length).decode("utf-8"))
-            name = str(body.get("name", "text")).strip()
-            content = str(body.get("content", "")).strip()
-            if not content:
-                self.send_json(400, {"error": "אין תוכן לשמירה."})
-                return
-            safe = "".join(c for c in name if c.isalnum() or c in "-_ ")[:48].strip() or "text"
-            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-            target = DATASETS / f"{safe}-{stamp}.txt"
-            target.write_text(content, encoding="utf-8")
-            self.send_json(201, {"saved": target.name, "characters": len(content)})
+            body=self.read_body()
+            if path == "/api/datasets":
+                name=safe_name(body.get("name","text"))
+                fmt=str(body.get("format","txt")).lower()
+                if fmt not in ("txt","csv","jsonl"): raise ValueError("פורמט נתמך: TXT, CSV או JSONL.")
+                content=extract_text(str(body.get("content","")),fmt).strip()
+                if not content: raise ValueError("לא נמצא טקסט לשמירה.")
+                stamp=datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+                target=DATASETS/f"{name}-{stamp}.{fmt}"
+                target.write_text(content,encoding="utf-8")
+                self.send_json(201,{"saved":target.name,"characters":len(content)})
+            elif path == "/api/prepare":
+                result=prepare_corpus()
+                self.send_json(200,{"success":True,**result})
+            elif path == "/api/train":
+                with TRAIN_LOCK:
+                    if TRAIN_STATE["running"]: raise ValueError("כבר מתבצע אימון.")
+                    if get_torch() is None: raise ValueError("PyTorch אינו מותקן. הוסף את חבילות ההתקנה המתאימות לתיקיית offline_packages והתקן אותן מקומית.")
+                    TRAIN_STATE.update({"running":True,"status":"running","message":"מכין אימון…","step":0,"max_steps":min(max(int(body.get("max_steps",100)),10),2000),"loss":None,"model_id":None})
+                threading.Thread(target=train_worker,args=(body,),daemon=True).start()
+                self.send_json(202,{"started":True,"message":"האימון התחיל ברקע."})
+            elif path == "/api/chat":
+                model_id=str(body.get("model_id",""))
+                prompt=str(body.get("message","")).strip()
+                if not prompt: raise ValueError("יש לכתוב הודעה.")
+                answer=generate(model_id,prompt,body.get("max_tokens",160))
+                self.send_json(200,{"answer":answer,"notice":"מודל ניסיוני זעיר; התשובה עשויה להיות לא קוהרנטית."})
+            else:
+                self.send_json(404,{"error":"Not found"})
         except Exception as exc:
-            self.send_json(400, {"error": str(exc)})
+            self.send_json(400,{"error":str(exc)})
 
 if __name__ == "__main__":
-    print("Local AI Studio is running locally.")
-    print(f"Open: http://{HOST}:{PORT}")
-    print("No external network access is used by this application.")
+    print("Local AI Studio 0.2.0")
+    print(f"Open http://{HOST}:{PORT}")
     try:
-        ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+        ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
     except OSError as exc:
-        print(f"Could not start local server: {exc}")
+        print(f"Could not start server: {exc}")
         input("Press Enter to close...")
