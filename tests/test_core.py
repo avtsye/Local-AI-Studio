@@ -115,6 +115,16 @@ class PersistenceTests(unittest.TestCase):
             server.atomic_torch_save(FakeTorch, {"value": "new"}, target)
             self.assertEqual(target.read_text(encoding="utf-8"), "new")
 
+    def test_adapter_manifest_detects_tampering(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "adapter_config.json").write_text("{}", encoding="utf-8")
+            external_runtime._write_adapter_manifest(folder)
+            self.assertTrue(external_runtime._verify_adapter_manifest(folder))
+            (folder / "adapter_config.json").write_text('{"changed":true}', encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "אימות שלמות מתאם"):
+                external_runtime._verify_adapter_manifest(folder)
+
     def test_model_manifest_detects_tampering(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
