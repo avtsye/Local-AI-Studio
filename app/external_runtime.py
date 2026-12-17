@@ -51,7 +51,7 @@ def _folder(model_id):
         raise RuntimeError("המודל החיצוני לא נמצא תחת models/pretrained או שחסר config.json.")
     return folder
 
-def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
+def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messages=None):
     adapter_mode = str(model_id).startswith("adapter-")
     if adapter_mode:
         adapter_name = str(model_id).removeprefix("adapter-")
@@ -92,7 +92,14 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
         with LOCK:
             CACHE[key] = cached
     torch, tokenizer, model = cached
-    inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=1024)
+    if messages and getattr(tokenizer, "chat_template", None):
+        try:
+            rendered = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            inputs = tokenizer(rendered, return_tensors="pt", truncation=True, max_length=1024)
+        except Exception:
+            inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=1024)
+    else:
+        inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=1024)
     with torch.no_grad():
         output = model.generate(
             **inputs, max_new_tokens=min(max(int(max_tokens), 1), 256),
