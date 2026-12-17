@@ -263,17 +263,18 @@ def lora_worker(config):
                     "step": step, "max_steps": total, "loss": round(loss, 6),
                     "validation_loss": round(validation_loss, 6) if validation_loss is not None else None,
                     "perplexity": perplexity,
-                    "message": f"אימון LoRA: צעד {step} מתוך {total}"
+                    "message": f"אימון שיחה SFT: צעד {step} מתוך {total}"
                 })
-        result = external_runtime.train_lora(
-            str(config.get("base_model", "")), corpus_path,
-            str(config.get("adapter_name", "hebrew-lora")),
+        conversation_files = [str(path) for path in dataset_files() if path.suffix.lower() == ".jsonl"]
+        result = external_runtime.train_lora_sft(
+            str(config.get("base_model", "")), conversation_files,
+            str(config.get("adapter_name", "hebrew-sft")),
             config.get("max_steps", 100), config.get("sequence_length", 96),
             config.get("rank", 4), STOP_EVENT, progress
         )
         with TRAIN_LOCK:
             stopped = STOP_EVENT.is_set()
-            TRAIN_STATE.update({"running": False, "status": "stopped" if stopped else "completed", "message": "אימון LoRA נעצר ונשמר מתאם." if stopped else "אימון LoRA הסתיים ונשמר מתאם מקומי.", "step": result["steps"], "model_id": result["model_id"], "loss": result["final_loss"], "validation_loss": result["validation_loss"], "perplexity": result["perplexity"]})
+            TRAIN_STATE.update({"running": False, "status": "stopped" if stopped else "completed", "message": "אימון SFT נעצר ונשמר מתאם." if stopped else "אימון שיחה SFT הסתיים ונשמר מתאם מקומי.", "step": result["steps"], "model_id": result["model_id"], "loss": result["final_loss"], "validation_loss": result["validation_loss"], "perplexity": result["perplexity"]})
     except Exception as exc:
         with TRAIN_LOCK:
             TRAIN_STATE.update({"running": False, "status": "error", "message": str(exc)})
