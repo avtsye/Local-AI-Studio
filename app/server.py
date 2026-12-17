@@ -842,7 +842,7 @@ class Handler(BaseHTTPRequestHandler):
                 with TRAIN_LOCK:
                     if TRAIN_STATE["running"]: raise ValueError("כבר מתבצע אימון.")
                     STOP_EVENT.clear()
-                    TRAIN_STATE.update({"running":True,"status":"running","message":"מכין אימון…","step":0,"max_steps":min(max(int(body.get("max_steps",100)),10),2000),"loss":None,"validation_loss":None,"perplexity":None,"model_id":None,"memory_estimate_mb":estimate,"memory_warning":memory_warning})
+                    TRAIN_STATE.update({"running":True,"status":"running","message":"מכין אימון…","step":0,"max_steps":min(max(int(body.get("max_steps",100)),10),2000),"loss":None,"validation_loss":None,"perplexity":None,"model_id":None,"memory_estimate_mb":estimate,"memory_warning":memory_warning,"base_model_id":None,"adapter_id":None})
                 threading.Thread(target=train_worker,args=(body,),daemon=True).start()
                 self.send_json(202,{"started":True,"message":"האימון התחיל ברקע."})
             elif path == "/api/crawl":
