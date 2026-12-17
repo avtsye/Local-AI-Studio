@@ -4,7 +4,7 @@ Local-first Hebrew language-model experimentation for Windows. The browser UI an
 
 ## Current capabilities in the development branch
 - Hebrew RTL browser UI and Python standard-library server bound to 127.0.0.1.
-- Import TXT, CSV, and JSONL datasets; paste text directly; prepare a deduplicated corpus.
+- Import TXT, CSV, and JSONL datasets; paste text directly; prepare a deduplicated corpus with source-aware train/validation/test files.
 - Unicode BPE tokenizer with validation, deterministic training, and Hebrew/English/diacritics tests.
 - Scratch training of a tiny causal Transformer; periodic atomic checkpoints and optimizer-state restoration when resuming.
 - Local Hugging Face Transformers inference and experimental PEFT/LoRA supervised fine-tuning from structured conversations.
