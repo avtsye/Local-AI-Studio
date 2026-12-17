@@ -73,7 +73,7 @@ def status_payload():
     except Exception:
         memory = {"available_mb": None, "total_mb": None}
     return {
-        "app_version": "0.2.0", "python": sys.version.split()[0],
+        "app_version": "0.3.0", "python": sys.version.split()[0],
         "host": HOST, "port": PORT, "offline_mode": True,
         "dataset_files": len(files), "dataset_characters": total_chars,
         "torch": {"available": torch is not None, "version": getattr(torch, "__version__", None) if torch else None},
@@ -256,7 +256,7 @@ def generate(model_id, prompt, max_tokens=160):
     return generated
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "LocalAIStudio/0.2"
+    server_version = "LocalAIStudio/0.3"
     def log_message(self, fmt, *args):
         with (LOGS / "server.log").open("a", encoding="utf-8") as f:
             f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} {fmt % args}\n")
@@ -342,7 +342,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400,{"error":str(exc)})
 
 if __name__ == "__main__":
-    print("Local AI Studio 0.2.0")
+    print("Local AI Studio 0.3.0")
     print(f"Open http://{HOST}:{PORT}")
     try:
         ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
