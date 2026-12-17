@@ -30,6 +30,14 @@ class CoreTests(unittest.TestCase):
         self.assertIn("\n", text)
         self.assertNotIn("\\n", text)
 
+    def test_sft_loader_keeps_structured_roles(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "dialogue.jsonl"
+            path.write_text(json.dumps({"messages": [{"role": "user", "content": "שאלה"}, {"role": "assistant", "content": "תשובה"}]}, ensure_ascii=False) + "\n", encoding="utf-8")
+            conversations = external_runtime.load_sft_conversations([path])
+            self.assertEqual(len(conversations), 1)
+            self.assertEqual([m["role"] for m in conversations[0]], ["user", "assistant"])
+            self.assertEqual(conversations[0][1]["content"], "תשובה")
     def test_bad_jsonl_reports_line(self):
         with self.assertRaisesRegex(ValueError, "שורה 2"):
             server.extract_text('{"text":"ok"}\nnot-json', "jsonl")
