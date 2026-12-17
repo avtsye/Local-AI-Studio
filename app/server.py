@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
 import tokenizer as bpe
 import external_runtime
+import diagnostics
 DATASETS = ROOT / "data" / "datasets"
 PROCESSED = ROOT / "data" / "processed"
 MODELS = ROOT / "models"
@@ -98,19 +99,18 @@ def status_payload():
     files = dataset_files()
     total_chars = sum(len(p.read_text(encoding="utf-8", errors="replace")) for p in files)
     torch = get_torch()
-    try:
-        import psutil
-        mem = psutil.virtual_memory()
-        memory = {"available_mb": round(mem.available / 1048576), "total_mb": round(mem.total / 1048576)}
-    except Exception:
-        memory = {"available_mb": None, "total_mb": None}
+    hardware = diagnostics.collect(ROOT)
+    memory = {
+        "available_mb": hardware["memory_available_mb"],
+        "total_mb": None,
+    }
     return {
         "app_version": "0.8.0", "python": sys.version.split()[0],
         "host": HOST, "port": PORT, "offline_mode": True,
         "dataset_files": len(files), "dataset_characters": total_chars,
         "torch": {"available": torch is not None, "version": getattr(torch, "__version__", None) if torch else None},
         "external_dependencies": external_runtime.dependencies(),
-        "memory": memory, "models": len(model_dirs()),
+        "memory": memory, "hardware": hardware, "models": len(model_dirs()),
         "training": dict(TRAIN_STATE)
     }
 
