@@ -23,8 +23,10 @@ if errorlevel 1 goto failed
 echo Downloading Transformers, Accelerate, Safetensors, PEFT and dependencies from PyPI...
 py -3.13 -m pip download "transformers>=4.49,<5" "accelerate>=1.2,<2" "safetensors>=0.5,<1" "peft>=0.14,<1" --dest offline_packages
 if errorlevel 1 goto failed
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0create_offline_manifest.ps1"
+if errorlevel 1 goto failed
 echo.
-echo Offline wheelhouse prepared in offline_packages.
+echo Offline wheelhouse prepared in offline_packages with SHA-256 manifest.
 echo Copy the complete project folder and offline_packages to the offline computer.
 echo Then run install_offline.bat there.
 pause
