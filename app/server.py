@@ -102,6 +102,8 @@ def prepare_corpus():
     seen, paragraphs = set(), []
     for path in dataset_files():
         raw = path.read_text(encoding="utf-8", errors="replace")
+        if path.suffix.lower() == ".jsonl":
+            raw = extract_text(raw, "jsonl")
         for paragraph in re.split(r"\n\s*\n", raw):
             text = re.sub(r"\s+", " ", paragraph).strip()
             if len(text) < 2:
@@ -440,8 +442,11 @@ class Handler(BaseHTTPRequestHandler):
                 name=safe_name(body.get("name","text"))
                 fmt=str(body.get("format","txt")).lower()
                 if fmt not in ("txt","csv","jsonl"): raise ValueError("פורמט נתמך: TXT, CSV או JSONL.")
-                content=extract_text(str(body.get("content","")),fmt).strip()
-                if not content: raise ValueError("לא נמצא טקסט לשמירה.")
+                raw_content = str(body.get("content", ""))
+                extracted = extract_text(raw_content, fmt).strip()
+                if not extracted: raise ValueError("לא נמצא טקסט לשמירה.")
+                # Keep structured JSONL intact for supervised conversation training.
+                content = raw_content.strip() if fmt == "jsonl" else extracted
                 stamp=datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
                 target=DATASETS/f"{name}-{stamp}.{fmt}"
                 target.write_text(content,encoding="utf-8")
