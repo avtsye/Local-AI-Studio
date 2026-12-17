@@ -43,6 +43,20 @@ class CoreTests(unittest.TestCase):
             self.assertIn(right, vocab)
             self.assertIn(merged, vocab)
 
+    def test_lora_token_split_keeps_validation_tail_when_large_enough(self):
+        train, validation, available = external_runtime.split_token_ids(list(range(1000)), 64)
+        self.assertTrue(available)
+        self.assertGreater(len(train), 64)
+        self.assertGreater(len(validation), 64)
+        self.assertEqual(train + validation, list(range(1000)))
+
+    def test_lora_token_split_falls_back_for_short_corpus(self):
+        values = list(range(50))
+        train, validation, available = external_runtime.split_token_ids(values, 64)
+        self.assertFalse(available)
+        self.assertEqual(train, values)
+        self.assertEqual(validation, values)
+
     def test_external_model_discovery_is_local_and_requires_config(self):
         original = external_runtime.PRETRAINED
         with tempfile.TemporaryDirectory() as temp:
