@@ -49,6 +49,48 @@ def load_jsonl_conversations(path):
     return conversations, errors
 
 
+def inspect_jsonl(path):
+    """Inspect both plain-text JSONL and structured conversation JSONL records."""
+    source = Path(path)
+    conversations = 0
+    text_records = 0
+    characters = 0
+    errors = []
+    sources = set()
+    for line_number, line in enumerate(source.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+            if isinstance(item, dict) and "messages" in item:
+                normalized = parse_conversation_record(item, line_number)
+                conversations += 1
+                characters += sum(len(message["content"]) for message in normalized["messages"])
+            elif isinstance(item, dict):
+                value = item.get("text", item.get("content", item.get("prompt")))
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"JSONL line {line_number}: expected non-empty text/content/prompt or messages.")
+                text_records += 1
+                characters += len(value)
+                source_id = item.get("source_id") or item.get("source_url")
+                if source_id:
+                    sources.add(str(source_id))
+            elif isinstance(item, str) and item.strip():
+                text_records += 1
+                characters += len(item)
+            else:
+                raise ValueError(f"JSONL line {line_number}: unsupported record type.")
+        except (json.JSONDecodeError, ValueError) as exc:
+            errors.append({"line": line_number, "error": str(exc)})
+    return {
+        "conversations": conversations,
+        "text_records": text_records,
+        "characters": characters,
+        "sources": len(sources),
+        "invalid_rows": errors,
+    }
+
+
 def stable_source_split(items, validation_fraction=0.1, test_fraction=0.1, key="source"):
     """Deterministically split records by source, preventing same-source leakage."""
     validation_fraction = float(validation_fraction)
