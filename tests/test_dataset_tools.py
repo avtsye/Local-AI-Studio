@@ -25,7 +25,7 @@ class DatasetToolsTests(unittest.TestCase):
         self.assertEqual(result["messages"][0]["content"], "שלום")
 
     def test_rejects_missing_assistant(self):
-        with self.assertRaisesRegex(ValueError, "no assistant"):
+        with self.assertRaisesRegex(ValueError, "at least two entries"):
             parse_conversation_record({"messages": [{"role": "user", "content": "שלום"}]})
 
     def test_jsonl_loader_reports_bad_lines_and_keeps_valid_records(self):
