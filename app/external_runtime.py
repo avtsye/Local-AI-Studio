@@ -159,6 +159,7 @@ def _registered_models():
 
 
 def register_model(model_id, folder_path):
+    PRETRAINED.mkdir(parents=True, exist_ok=True)
     key = str(model_id).removeprefix("external-")
     folder = Path(folder_path).expanduser().resolve()
     if not key or not folder.is_dir() or not (folder / "config.json").is_file():
