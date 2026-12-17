@@ -71,6 +71,22 @@ def extract_text(raw, fmt):
         return "\n".join(out)
     return raw
 
+def atomic_torch_save(torch, payload, target):
+    """Write checkpoints through a sibling temporary file and atomic replace."""
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".saving")
+    try:
+        torch.save(payload, temporary)
+        # Verify that the serialized checkpoint can be reopened before replacing
+        # the last known-good checkpoint.
+        torch.load(temporary, map_location="cpu", weights_only=False)
+        temporary.replace(target)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
 def get_torch():
     try:
         import torch
@@ -233,14 +249,14 @@ def train_worker(config):
                 with TRAIN_LOCK:
                     TRAIN_STATE.update({"step": step, "loss": metric["train_loss"], "validation_loss": validation_loss, "perplexity": validation_perplexity, "message": f"מאמן מודל זעיר: שלב {step} מתוך {steps}", "model_id": model_id})
             if step % 50 == 0 or step == steps or STOP_EVENT.is_set():
-                torch.save({"state_dict": model.state_dict(), "optimizer_state": optimizer.state_dict(),
+                atomic_torch_save(torch, {"state_dict": model.state_dict(), "optimizer_state": optimizer.state_dict(),
                             "global_step": global_step, "tokenizer": tokenizer,
                             "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
                             "vocab_size": len(vocab)}, outdir / "checkpoint.pt")
         model.eval()
         if completed_steps == 0:
             raise RuntimeError("האימון נעצר לפני שבוצע צעד אימון כלשהו.")
-        torch.save({"state_dict": model.state_dict(), "optimizer_state": optimizer.state_dict(),
+        atomic_torch_save(torch, {"state_dict": model.state_dict(), "optimizer_state": optimizer.state_dict(),
                     "global_step": start_step + completed_steps, "tokenizer": tokenizer,
                     "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
                     "vocab_size": len(vocab)}, outdir / "checkpoint.pt")
