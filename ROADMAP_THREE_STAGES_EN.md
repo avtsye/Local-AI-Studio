@@ -65,4 +65,4 @@ The documented target is Lenovo 82TS, Intel Core i3-1215U, 8GB RAM, integrated I
 
 ## Status
 
-Work is being performed on branch roadmap/three-stage-upgrade. Creating this branch does not change main. Do not use branch artifacts as a release or declare the application ready before CI and acceptance checks pass.
+The implementation was merged into main through PR #1 (commit d8e12c087e287e8680679d08e31075818a495459). Do not declare a release before hardware and acceptance checks pass.
