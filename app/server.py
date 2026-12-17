@@ -9,6 +9,7 @@ import external_runtime
 import diagnostics
 import evaluation
 import crawler
+import dataset_tools
 DATASETS = ROOT / "data" / "datasets"
 PROCESSED = ROOT / "data" / "processed"
 MODELS = ROOT / "models"
@@ -522,6 +523,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_bytes(200, INDEX.read_bytes(), "text/html; charset=utf-8")
         elif path == "/api/status":
             self.send_json(200, status_payload())
+        elif path == "/api/dataset-report":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            filename = Path(query.get("name", [""])[0]).name
+            source = next((item for item in dataset_files() if item.name == filename), None)
+            if source is None:
+                self.send_json(404, {"error": "קובץ הנתונים לא נמצא."})
+            elif source.suffix.lower() == ".jsonl":
+                records, errors = dataset_tools.load_jsonl_conversations(source)
+                self.send_json(200, {"name": source.name, "format": "jsonl", "summary": dataset_tools.dataset_summary(records), "valid_conversations": len(records), "invalid_rows": errors})
+            else:
+                raw_text = source.read_text(encoding="utf-8", errors="replace")
+                paragraphs = [re.sub(r"\\s+", " ", part).strip() for part in re.split(r"\\n\\s*\\n", raw_text)]
+                nonempty = [part for part in paragraphs if part]
+                unique = len(set(part.casefold() for part in nonempty))
+                self.send_json(200, {"name": source.name, "format": source.suffix.lower().lstrip("."), "characters": len(raw_text), "paragraphs": len(nonempty), "duplicate_paragraphs": len(nonempty) - unique})
         elif path == "/api/datasets":
             items=[]
             for p in dataset_files():
