@@ -495,6 +495,7 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "LocalAIStudio/0.8"
+    protocol_version = "HTTP/1.1"
     def log_message(self, fmt, *args):
         with (LOGS / "server.log").open("a", encoding="utf-8") as f:
             f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} {fmt % args}\n")
@@ -686,6 +687,70 @@ class Handler(BaseHTTPRequestHandler):
                 history_file = conversation_file(model_id, conversation_id)
                 if history_file.exists(): history_file.unlink()
                 self.send_json(200, {"success": True, "message": "השיחה נמחקה."})
+            elif path == "/api/chat-stream":
+                model_id = str(body.get("model_id", "")).strip()
+                prompt = str(body.get("message", "")).strip()
+                conversation_id = str(body.get("conversation_id", "default"))
+                if not model_id or not prompt:
+                    raise ValueError("בחר מודל וכתוב הודעה.")
+                history_file = conversation_file(model_id, conversation_id)
+                if conversation_id == "default" and not history_file.exists():
+                    history_file = legacy_chat_file(model_id)
+                previous = []
+                if history_file.exists():
+                    for line in history_file.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]:
+                        try:
+                            item = json.loads(line)
+                            if item.get("role") in ("user", "assistant") and isinstance(item.get("content"), str):
+                                previous.append(item)
+                        except (json.JSONDecodeError, AttributeError):
+                            continue
+                style = str(body.get("style", "default"))
+                style_guidance = {
+                    "simple": "ענה בעברית פשוטה וברורה, והסבר מונחים קשים.",
+                    "steps": "ארגן את התשובה בשלבים ממוספרים כאשר הדבר מתאים.",
+                    "bullets": "העדף נקודות קצרות ומסודרות כאשר הדבר מתאים.",
+                    "formal": "ענה בסגנון רשמי, מדויק וענייני."
+                }.get(style, "")
+                model_prompt = (style_guidance + "\n\n" + prompt) if style_guidance else prompt
+                messages = previous[-20:] + [{"role": "user", "content": model_prompt}]
+                started = False
+                def emit(event):
+                    payload = ("data: " + json.dumps(event, ensure_ascii=False) + "\n\n").encode("utf-8")
+                    self.wfile.write(payload)
+                    self.wfile.flush()
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                    self.send_header("Cache-Control", "no-cache, no-transform")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    started = True
+                    if model_id.startswith(("external-", "adapter-")):
+                        answer = external_runtime.generate(
+                            model_id, model_prompt, body.get("max_tokens", 160),
+                            body.get("temperature", 0.8), body.get("top_p", 0.9),
+                            messages=messages, stream_callback=lambda chunk: emit({"chunk": chunk})
+                        )
+                    else:
+                        transcript = "\n".join(("משתמש: " if item["role"] == "user" else "עוזר: ") + item["content"] for item in messages)
+                        answer = generate(model_id, transcript + "\nעוזר:", body.get("max_tokens", 160), body.get("temperature", 0.8), body.get("top_p", 0.9))
+                        for offset in range(0, len(answer), 24):
+                            emit({"chunk": answer[offset:offset + 24]})
+                    stamp = datetime.datetime.now().isoformat(timespec="seconds")
+                    with history_file.open("a", encoding="utf-8") as chat_file:
+                        chat_file.write(json.dumps({"role": "user", "content": prompt, "timestamp": stamp}, ensure_ascii=False) + "\n")
+                        chat_file.write(json.dumps({"role": "assistant", "content": answer, "timestamp": stamp}, ensure_ascii=False) + "\n")
+                    emit({"done": True, "notice": "התשובה הוזרמה ונשמרה בשיחה המקומית."})
+                except Exception as exc:
+                    if started:
+                        try:
+                            emit({"error": str(exc)})
+                        except (BrokenPipeError, ConnectionResetError, OSError):
+                            pass
+                    else:
+                        raise
+                self.close_connection = True
             elif path == "/api/chat":
                 model_id = str(body.get("model_id", ""))
                 prompt = str(body.get("message", "")).strip()
