@@ -51,7 +51,7 @@ def _folder(model_id):
         raise RuntimeError("המודל החיצוני לא נמצא תחת models/pretrained או שחסר config.json.")
     return folder
 
-def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messages=None):
+def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messages=None, stream_callback=None):
     adapter_mode = str(model_id).startswith("adapter-")
     if adapter_mode:
         adapter_name = str(model_id).removeprefix("adapter-")
@@ -116,13 +116,39 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
     pad_token_id = tokenizer.eos_token_id
     if pad_token_id is None:
         pad_token_id = getattr(model.generation_config, "pad_token_id", None)
+    generation_args = {
+        **inputs, "max_new_tokens": generation_tokens,
+        "do_sample": True, "temperature": min(max(float(temperature), 0.1), 2.0),
+        "top_p": min(max(float(top_p), 0.05), 1.0),
+        "pad_token_id": pad_token_id,
+    }
+    if stream_callback is not None:
+        from transformers import TextIteratorStreamer
+        import threading
+        streamer = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True, timeout=60.0)
+        generation_errors = []
+        def run_generation():
+            try:
+                with torch.no_grad():
+                    model.generate(**generation_args, streamer=streamer)
+            except Exception as exc:
+                generation_errors.append(exc)
+                streamer.end()
+        worker = threading.Thread(target=run_generation, daemon=True)
+        worker.start()
+        chunks = []
+        try:
+            for chunk in streamer:
+                if chunk:
+                    chunks.append(chunk)
+                    stream_callback(chunk)
+        finally:
+            worker.join(timeout=65)
+        if generation_errors:
+            raise RuntimeError("יצירת התשובה בזרימה נכשלה: " + str(generation_errors[0]))
+        return "".join(chunks)
     with torch.no_grad():
-        output = model.generate(
-            **inputs, max_new_tokens=generation_tokens,
-            do_sample=True, temperature=min(max(float(temperature), 0.1), 2.0),
-            top_p=min(max(float(top_p), 0.05), 1.0),
-            pad_token_id=pad_token_id
-        )
+        output = model.generate(**generation_args)
     generated = output[0][inputs["input_ids"].shape[1]:]
     return tokenizer.decode(generated, skip_special_tokens=True)
 
