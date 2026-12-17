@@ -233,7 +233,8 @@ def lora_worker(config):
             config.get("rank", 4), STOP_EVENT
         )
         with TRAIN_LOCK:
-            TRAIN_STATE.update({"running": False, "status": "completed", "message": "אימון LoRA הסתיים ונשמר מתאם מקומי.", "step": result["steps"], "model_id": result["model_id"], "loss": result["final_loss"]})
+            stopped = STOP_EVENT.is_set()
+            TRAIN_STATE.update({"running": False, "status": "stopped" if stopped else "completed", "message": "אימון LoRA נעצר ונשמר מתאם." if stopped else "אימון LoRA הסתיים ונשמר מתאם מקומי.", "step": result["steps"], "model_id": result["model_id"], "loss": result["final_loss"]})
     except Exception as exc:
         with TRAIN_LOCK:
             TRAIN_STATE.update({"running": False, "status": "error", "message": str(exc)})
@@ -425,7 +426,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not TRAIN_STATE["running"]:
                         raise ValueError("אין אימון פעיל לעצירה.")
                     STOP_EVENT.set()
-                    TRAIN_STATE["message"] = "בקשת עצירה התקבלה; המערכת תשמור checkpoint."
+                    TRAIN_STATE["message"] = "בקשת עצירה התקבלה; האימון יעצור בצורה מסודרת וישמור את התוצאה האפשרית."
                 self.send_json(202, {"stopping": True, "message": "בקשת העצירה התקבלה."})
             elif path == "/api/chat":
                 model_id=str(body.get("model_id",""))
