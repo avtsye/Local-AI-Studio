@@ -232,7 +232,7 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
     if stream_callback is not None:
         from transformers import TextIteratorStreamer
         import threading
-        streamer = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True, timeout=60.0)
+        streamer = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True, timeout=300.0)
         generation_errors = []
         def run_generation():
             try:
@@ -244,15 +244,39 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
         worker = threading.Thread(target=run_generation, daemon=True)
         worker.start()
         chunks = []
+        pending = ""
+        stop_emitted = False
         try:
             for chunk in streamer:
-                if chunk:
-                    chunks.append(chunk)
+                if not chunk:
+                    continue
+                chunks.append(chunk)
+                if stream_callback is None or stop_emitted:
+                    continue
+                if not stop_texts:
                     stream_callback(chunk)
+                    continue
+                pending += chunk
+                matches = [(pending.find(stop_text), stop_text) for stop_text in stop_texts if pending.find(stop_text) >= 0]
+                if matches:
+                    position, _stop = min(matches, key=lambda item: item[0])
+                    if position:
+                        stream_callback(pending[:position])
+                    pending = ""
+                    stop_emitted = True
+                else:
+                    keep = max(len(value) - 1 for value in stop_texts)
+                    if len(pending) > keep:
+                        safe = pending[:-keep] if keep else pending
+                        if safe:
+                            stream_callback(safe)
+                        pending = pending[-keep:] if keep else ""
         finally:
-            worker.join(timeout=65)
+            worker.join(timeout=305)
         if generation_errors:
             raise RuntimeError("יצירת התשובה בזרימה נכשלה: " + str(generation_errors[0]))
+        if pending and not stop_emitted and stream_callback is not None:
+            stream_callback(pending)
         answer = "".join(chunks)
         for stop_text in stop_texts:
             if stop_text in answer:
