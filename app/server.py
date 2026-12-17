@@ -13,7 +13,8 @@ HOST, PORT = "127.0.0.1", 8765
 INDEX = ROOT / "app" / "index.html"
 MAX_UPLOAD = 12 * 1024 * 1024
 TRAIN_LOCK = threading.Lock()
-TRAIN_STATE = {"running": False, "status": "idle", "message": "טרם הופעל אימון", "step": 0, "max_steps": 0, "loss": None, "model_id": None}
+STOP_EVENT = threading.Event()
+TRAIN_STATE = {"running": False, "status": "idle", "message": "טרם הופעל אימון", "step": 0, "max_steps": 0, "loss": None, "validation_loss": None, "model_id": None}
 MODEL_CACHE = {}
 
 def dataset_files():
@@ -144,15 +145,19 @@ def train_worker(config):
                 return logits, loss
         model = TinyGPT()
         resume_id = config.get("resume_model")
+        checkpoint = None
         if resume_id:
             resume_path = (MODELS / safe_name(resume_id) / "checkpoint.pt")
             if not resume_path.exists():
                 raise RuntimeError("לא נמצא checkpoint למודל שנבחר להמשך אימון.")
             checkpoint = torch.load(resume_path, map_location="cpu", weights_only=False)
-            if checkpoint.get("chars") != chars or checkpoint.get("config", {}).get("embedding_dim") != width or checkpoint.get("config", {}).get("block_size") != block:
+            if checkpoint.get("chars") != chars or checkpoint.get("config", {}).get("embedding_dim") != width or checkpoint.get("config", {}).get("block_size") != block or checkpoint.get("config", {}).get("layers") != layers:
                 raise RuntimeError("המשך אימון דורש מאגר תווים והגדרות ארכיטקטורה זהים למודל המקורי.")
             model.load_state_dict(checkpoint["state_dict"])
         optimizer = torch.optim.AdamW(model.parameters(), lr=float(config.get("learning_rate", 0.0005)))
+        if checkpoint and checkpoint.get("optimizer_state"):
+            optimizer.load_state_dict(checkpoint["optimizer_state"])
+        start_step = int(checkpoint.get("global_step", 0)) if checkpoint else 0
         split = max(1, int(len(data) * 0.9))
         train_data = data[:split] if split > block + 2 else data
         val_data = data[split:] if len(data) - split > block + 2 else train_data
@@ -162,23 +167,42 @@ def train_worker(config):
             y = torch.stack([source[i+1:i+block+1] for i in ix])
             return x, y
         model.train()
+        completed_steps = 0
         for step in range(1, steps + 1):
+            if STOP_EVENT.is_set():
+                break
             xb, yb = sample(train_data)
             _, loss = model(xb, yb)
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
+            completed_steps = step
+            global_step = start_step + step
+            validation_loss = None
             if step % 10 == 0 or step == 1 or step == steps:
+                model.eval()
+                with torch.no_grad():
+                    vx, vy = sample(val_data)
+                    _, vloss = model(vx, vy)
+                    validation_loss = round(float(vloss.item()), 4)
+                model.train()
                 with TRAIN_LOCK:
-                    TRAIN_STATE.update({"step": step, "loss": round(float(loss.item()), 4), "message": f"מאמן מודל זעיר: שלב {step} מתוך {steps}", "model_id": model_id})
+                    TRAIN_STATE.update({"step": step, "loss": round(float(loss.item()), 4), "validation_loss": validation_loss, "message": f"מאמן מודל זעיר: שלב {step} מתוך {steps}", "model_id": model_id})
+            if step % 50 == 0 or step == steps or STOP_EVENT.is_set():
+                torch.save({"state_dict": model.state_dict(), "optimizer_state": optimizer.state_dict(),
+                            "global_step": global_step, "chars": chars,
+                            "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
+                            "vocab_size": len(chars)}, outdir / "checkpoint.pt")
         model.eval()
-        torch.save({"state_dict": model.state_dict(), "chars": chars,
+        torch.save({"state_dict": model.state_dict(), "optimizer_state": optimizer.state_dict(),
+                    "global_step": start_step + completed_steps, "chars": chars,
                     "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
                     "vocab_size": len(chars)}, outdir / "checkpoint.pt")
-        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-char", "language": "hebrew", "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": steps, "final_loss": float(loss.item()), "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
+        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-char", "language": "hebrew", "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": start_step + completed_steps, "final_loss": float(loss.item()), "validation_loss": validation_loss, "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
+        stopped = STOP_EVENT.is_set()
         with TRAIN_LOCK:
-            TRAIN_STATE.update({"running": False, "status": "completed", "message": "האימון הסתיים ונשמר checkpoint.", "step": steps, "model_id": model_id, "loss": round(float(loss.item()), 4)})
+            TRAIN_STATE.update({"running": False, "status": "stopped" if stopped else "completed", "message": "האימון נעצר ונשמר checkpoint שניתן להמשיך ממנו." if stopped else "האימון הסתיים ונשמר checkpoint.", "step": completed_steps, "model_id": model_id, "loss": round(float(loss.item()), 4), "validation_loss": validation_loss})
     except Exception as exc:
         with TRAIN_LOCK:
             TRAIN_STATE.update({"running": False, "status": "error", "message": str(exc)})
@@ -295,9 +319,17 @@ class Handler(BaseHTTPRequestHandler):
                 with TRAIN_LOCK:
                     if TRAIN_STATE["running"]: raise ValueError("כבר מתבצע אימון.")
                     if get_torch() is None: raise ValueError("PyTorch אינו מותקן. הוסף את חבילות ההתקנה המתאימות לתיקיית offline_packages והתקן אותן מקומית.")
-                    TRAIN_STATE.update({"running":True,"status":"running","message":"מכין אימון…","step":0,"max_steps":min(max(int(body.get("max_steps",100)),10),2000),"loss":None,"model_id":None})
+                    STOP_EVENT.clear()
+                    TRAIN_STATE.update({"running":True,"status":"running","message":"מכין אימון…","step":0,"max_steps":min(max(int(body.get("max_steps",100)),10),2000),"loss":None,"validation_loss":None,"model_id":None})
                 threading.Thread(target=train_worker,args=(body,),daemon=True).start()
                 self.send_json(202,{"started":True,"message":"האימון התחיל ברקע."})
+            elif path == "/api/stop":
+                with TRAIN_LOCK:
+                    if not TRAIN_STATE["running"]:
+                        raise ValueError("אין אימון פעיל לעצירה.")
+                    STOP_EVENT.set()
+                    TRAIN_STATE["message"] = "בקשת עצירה התקבלה; המערכת תשמור checkpoint."
+                self.send_json(202, {"stopping": True, "message": "בקשת העצירה התקבלה."})
             elif path == "/api/chat":
                 model_id=str(body.get("model_id",""))
                 prompt=str(body.get("message","")).strip()
