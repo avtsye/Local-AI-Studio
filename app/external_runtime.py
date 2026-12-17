@@ -92,20 +92,36 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
         with LOCK:
             CACHE[key] = cached
     torch, tokenizer, model = cached
+    configured_context = (
+        getattr(model.config, "max_position_embeddings", None)
+        or getattr(model.config, "n_positions", None)
+        or getattr(model.config, "max_sequence_length", None)
+        or 1024
+    )
+    context_limit = min(max(int(configured_context), 128), 8192)
+    requested_new_tokens = min(max(int(max_tokens), 1), 256)
+    input_budget = max(1, context_limit - requested_new_tokens)
+    # Keep the newest user turn when the token budget is exceeded.
+    tokenizer.truncation_side = "left"
     if messages and getattr(tokenizer, "chat_template", None):
         try:
             rendered = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-            inputs = tokenizer(rendered, return_tensors="pt", truncation=True, max_length=1024)
+            inputs = tokenizer(rendered, return_tensors="pt", truncation=True, max_length=input_budget)
         except Exception:
-            inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=1024)
+            inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=input_budget)
     else:
-        inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=1024)
+        inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=input_budget)
+    available_generation = max(1, context_limit - int(inputs["input_ids"].shape[1]))
+    generation_tokens = min(requested_new_tokens, available_generation)
+    pad_token_id = tokenizer.eos_token_id
+    if pad_token_id is None:
+        pad_token_id = getattr(model.generation_config, "pad_token_id", None)
     with torch.no_grad():
         output = model.generate(
-            **inputs, max_new_tokens=min(max(int(max_tokens), 1), 256),
+            **inputs, max_new_tokens=generation_tokens,
             do_sample=True, temperature=min(max(float(temperature), 0.1), 2.0),
             top_p=min(max(float(top_p), 0.05), 1.0),
-            pad_token_id=tokenizer.eos_token_id
+            pad_token_id=pad_token_id
         )
     generated = output[0][inputs["input_ids"].shape[1]:]
     return tokenizer.decode(generated, skip_special_tokens=True)
