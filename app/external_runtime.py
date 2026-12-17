@@ -166,6 +166,12 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
     with LOCK:
         cached = CACHE.get(key)
     if cached is None:
+        with LOCK:
+            stale_models = list(CACHE.values())
+            CACHE.clear()
+        del stale_models
+        import gc
+        gc.collect()
         enforce_memory_preflight(base_folder, training=False)
         try:
             import torch
