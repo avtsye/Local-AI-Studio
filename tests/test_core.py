@@ -1,5 +1,8 @@
 import importlib.util
 import unittest
+import sys
+sys.path.insert(0, str(ROOT / "app"))
+import tokenizer as bpe
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +24,21 @@ class CoreTests(unittest.TestCase):
             server.extract_text('{"text":"ok"}\nnot-json', "jsonl")
     def test_dataset_folder_exists(self):
         self.assertTrue(server.DATASETS.exists())
+
+    def test_bpe_round_trip_hebrew(self):
+        sample = "שלום עולם. שלום עולם!\\nעברית טובה"
+        tokenizer = bpe.train(sample, 64)
+        ids = bpe.encode(sample, tokenizer)
+        self.assertEqual(bpe.decode(ids, tokenizer), sample)
+        self.assertLessEqual(len(ids), len(sample))
+
+    def test_bpe_vocab_contains_all_merge_symbols(self):
+        tokenizer = bpe.train("אבג אבג אבג אבג", 64)
+        vocab = set(tokenizer["vocab"])
+        for left, right, merged in tokenizer["merges"]:
+            self.assertIn(left, vocab)
+            self.assertIn(right, vocab)
+            self.assertIn(merged, vocab)
 
 if __name__ == "__main__":
     unittest.main()
