@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Compile Python files
-        run: python -m py_compile app/server.py app/tokenizer.py app/external_runtime.py
+        run: python -m py_compile app/server.py app/tokenizer.py app/external_runtime.py app/diagnostics.py app/dataset_tools.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Verify Python 3.13 setup scripts
@@ -42,4 +42,6 @@ jobs:
           if (!(Test-Path app/index.html)) { throw "app/index.html missing" }
           if (!(Test-Path app/tokenizer.py)) { throw "app/tokenizer.py missing" }
           if (!(Test-Path app/external_runtime.py)) { throw "app/external_runtime.py missing" }
+          if (!(Test-Path app/diagnostics.py)) { throw "app/diagnostics.py missing" }
+          if (!(Test-Path app/dataset_tools.py)) { throw "app/dataset_tools.py missing" }
           if (!(Test-Path PROJECT_PLAN_HE.md)) { throw "PROJECT_PLAN_HE.md missing" }
