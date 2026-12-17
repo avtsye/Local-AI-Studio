@@ -16,3 +16,6 @@ offline_packages/*.zip
 !models/pretrained/
 models/pretrained/*
 !models/pretrained/README.md
+
+chats/*
+!chats/.keep
