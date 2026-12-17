@@ -20,7 +20,7 @@
 - בהתקנה הראשונית מפעילים install_scratch.bat פעם אחת כאשר יש חיבור לאינטרנט. הוא יוצר .venv ומשתמש בחבילות תואמות שכבר מותקנות ב-Python 3.13. PyTorch CPU מותקן רק אם חסרה גרסה תואמת.
 - לאחר מכן מפעילים run.bat ופותחים http://127.0.0.1:8765.
 - אימון Scratch דורש PyTorch. הרצת Transformers דורשת גם Transformers ו-Accelerate; אימון LoRA/SFT דורש בנוסף PEFT.
-- להתקנה ללא אינטרנט יש להכין מראש את כל קובצי ה-wheel החסרים והתלויות התואמים ל-Python 3.13 ול-Windows x64 בתיקייה offline_packages, ואז להפעיל install_offline.bat. קובצי wheel ומודלים מוכנים אינם מצורפים למאגר.
+- להכנת חבילת התקנה לא מקוונת במחשב Windows עם Python 3.13 וחיבור לאינטרנט, הפעל prepare_offline_packages.bat. העתק את כל תיקיית offline_packages יחד עם הפרויקט למחשב המנותק, ואז הפעל install_offline.bat. קובצי wheel ומודלים מוכנים אינם מצורפים למאגר.
 
 ## פורמטי נתונים
 - טקסט לאימון: TXT, CSV או JSONL.
