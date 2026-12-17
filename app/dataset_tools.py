@@ -1,0 +1,87 @@
+"""Dataset validation and deterministic source-level splitting helpers."""
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+
+ALLOWED_ROLES = {"system", "user", "assistant"}
+
+
+def parse_conversation_record(record, line_number=None):
+    """Return a normalized conversation or raise a concise validation error."""
+    prefix = f"JSONL line {line_number}: " if line_number is not None else ""
+    if not isinstance(record, dict):
+        raise ValueError(prefix + "record must be a JSON object.")
+    messages = record.get("messages")
+    if not isinstance(messages, list) or len(messages) < 2:
+        raise ValueError(prefix + "messages must contain at least two entries.")
+    normalized = []
+    for index, message in enumerate(messages, 1):
+        if not isinstance(message, dict):
+            raise ValueError(prefix + f"message {index} must be an object.")
+        role = str(message.get("role", "")).strip().lower()
+        content = message.get("content")
+        if role not in ALLOWED_ROLES:
+            raise ValueError(prefix + f"message {index} has an unsupported role.")
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError(prefix + f"message {index} has empty or invalid content.")
+        normalized.append({"role": role, "content": content.strip()})
+    if not any(item["role"] == "user" for item in normalized):
+        raise ValueError(prefix + "conversation has no user message.")
+    if not any(item["role"] == "assistant" for item in normalized):
+        raise ValueError(prefix + "conversation has no assistant answer.")
+    return {"messages": normalized}
+
+
+def load_jsonl_conversations(path):
+    """Load valid conversation records and report malformed line numbers."""
+    source = Path(path)
+    conversations = []
+    errors = []
+    for line_number, line in enumerate(source.read_text(encoding="utf-8-sig").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+            conversations.append(parse_conversation_record(record, line_number))
+        except (json.JSONDecodeError, ValueError) as exc:
+            errors.append({"line": line_number, "error": str(exc)})
+    return conversations, errors
+
+
+def stable_source_split(items, validation_fraction=0.1, test_fraction=0.1, key="source"):
+    """Deterministically split records by source, preventing same-source leakage."""
+    validation_fraction = float(validation_fraction)
+    test_fraction = float(test_fraction)
+    if validation_fraction < 0 or test_fraction < 0 or validation_fraction + test_fraction >= 1:
+        raise ValueError("Validation and test fractions must be non-negative and sum to less than 1.")
+    groups = {}
+    for item in items:
+        source = str(item.get(key, "unknown"))
+        groups.setdefault(source, []).append(item)
+    train, validation, test = [], [], []
+    for source in sorted(groups):
+        bucket = int.from_bytes(hashlib.sha256(source.encode("utf-8")).digest()[:8], "big") / 2**64
+        if bucket < test_fraction:
+            test.extend(groups[source])
+        elif bucket < test_fraction + validation_fraction:
+            validation.extend(groups[source])
+        else:
+            train.extend(groups[source])
+    return {"train": train, "validation": validation, "test": test}
+
+
+def dataset_summary(records):
+    """Return basic, non-sensitive corpus counts for a dataset preview."""
+    roles = Counter()
+    characters = 0
+    for record in records:
+        for message in record.get("messages", []):
+            roles[message["role"]] += 1
+            characters += len(message["content"])
+    return {
+        "conversations": len(records),
+        "messages": sum(roles.values()),
+        "characters": characters,
+        "messages_by_role": dict(sorted(roles.items())),
+    }
