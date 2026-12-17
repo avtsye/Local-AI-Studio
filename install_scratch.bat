@@ -17,24 +17,28 @@ if errorlevel 1 (
 if exist ".venv\Scripts\python.exe" (
   ".venv\Scripts\python.exe" -c "import sys; sys.exit(0 if sys.version_info[:2] == (3,13) else 1)"
   if errorlevel 1 (
-    echo The existing .venv was created with another Python version.
-    echo Delete only the project .venv folder, then run this installer again.
-    pause
-    exit /b 1
+    echo Recreating the project environment with Python 3.13...
+    rmdir /s /q ".venv"
   )
-) else (
-  echo Creating an isolated Python 3.13 environment...
-  py -3.13 -m venv .venv
+)
+if exist ".venv\pyvenv.cfg" (
+  findstr /i /c:"include-system-site-packages = true" ".venv\pyvenv.cfg" >nul
+  if errorlevel 1 (
+    echo Recreating the environment so it can use globally installed packages...
+    rmdir /s /q ".venv"
+  )
+)
+if not exist ".venv\Scripts\python.exe" (
+  echo Creating environment with access to packages already installed in Python 3.13...
+  py -3.13 -m venv --system-site-packages .venv
   if errorlevel 1 goto failed
 )
-echo Updating pip...
-".venv\Scripts\python.exe" -m pip install --upgrade pip
-if errorlevel 1 goto failed
-echo Installing CPU-only PyTorch compatible with Python 3.13...
+echo Checking CPU-only PyTorch. A compatible installed version will be reused.
 ".venv\Scripts\python.exe" -m pip install "torch>=2.6,<3" --index-url https://download.pytorch.org/whl/cpu
 if errorlevel 1 goto failed
 echo.
-echo Python 3.13 and PyTorch setup completed. Start the app with run.bat.
+echo Setup completed. Existing compatible global packages were reused.
+echo Start the app with run.bat.
 pause
 exit /b 0
 :failed
