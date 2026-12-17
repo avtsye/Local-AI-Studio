@@ -41,6 +41,8 @@ jobs:
           if (!(Test-Path install_scratch.bat)) { throw "install_scratch.bat missing" }
           if (!(Test-Path install_offline.bat)) { throw "install_offline.bat missing" }
           if (!(Test-Path prepare_offline_packages.bat)) { throw "prepare_offline_packages.bat missing" }
+          if (!(Test-Path create_offline_manifest.ps1)) { throw "create_offline_manifest.ps1 missing" }
+          if (!(Test-Path verify_offline_packages.ps1)) { throw "verify_offline_packages.ps1 missing" }
           if (!(Test-Path app/index.html)) { throw "app/index.html missing" }
           if (!(Test-Path app/tokenizer.py)) { throw "app/tokenizer.py missing" }
           if (!(Test-Path app/external_runtime.py)) { throw "app/external_runtime.py missing" }
