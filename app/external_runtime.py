@@ -98,7 +98,7 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
 
 from pathlib import Path
 
-def train_lora(model_id, corpus_path, adapter_name, steps=100, sequence_length=96, rank=4, stop_event=None):
+def train_lora(model_id, corpus_path, adapter_name, steps=100, sequence_length=96, rank=4, stop_event=None, progress_callback=None):
     """Train a small LoRA adapter using local-only Transformers and PEFT."""
     try:
         import torch
@@ -139,6 +139,8 @@ def train_lora(model_id, corpus_path, adapter_name, steps=100, sequence_length=9
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         optimizer.step()
         last_loss = float(loss.item())
+        if progress_callback is not None and (step == 1 or step % 5 == 0 or step == total_steps):
+            progress_callback(step, total_steps, last_loss)
     if last_loss is None:
         raise RuntimeError("האימון נעצר לפני שבוצע צעד.")
     ADAPTERS.mkdir(parents=True, exist_ok=True)
