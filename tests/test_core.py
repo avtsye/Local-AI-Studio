@@ -1,11 +1,11 @@
 import importlib.util
 import unittest
 import sys
-sys.path.insert(0, str(ROOT / "app"))
-import tokenizer as bpe
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "app"))
+import tokenizer as bpe
 spec = importlib.util.spec_from_file_location("local_ai_server", ROOT / "app" / "server.py")
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
