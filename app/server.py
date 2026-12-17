@@ -656,7 +656,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(404, {"error": "לא נמצא מודל לייצוא."})
                 return
             buffer = io.BytesIO()
-            write_model_manifest(folder)
+            if (folder / "manifest.json").is_file():
+                verify_model_manifest(folder)
+            else:
+                write_model_manifest(folder)
             with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
                 for name in ("checkpoint.pt", "model.json", "tokenizer.json", "training-history.jsonl", "manifest.json"):
                     file_path = folder / name
