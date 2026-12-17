@@ -18,26 +18,34 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+if exist ".venv\Scripts\python.exe" (
+  ".venv\Scripts\python.exe" -c "import sys; sys.exit(0 if sys.version_info[:2] == (3,13) else 1)"
+  if errorlevel 1 (
+    echo Recreating the project environment with Python 3.13...
+    rmdir /s /q ".venv"
+  )
+)
+if exist ".venv\pyvenv.cfg" (
+  findstr /i /c:"include-system-site-packages = true" ".venv\pyvenv.cfg" >nul
+  if errorlevel 1 (
+    echo Recreating the environment so it can use globally installed packages...
+    rmdir /s /q ".venv"
+  )
+)
 if not exist ".venv\Scripts\python.exe" (
-  echo Creating Python 3.13 environment...
-  py -3.13 -m venv .venv
+  echo Creating environment with access to packages already installed in Python 3.13...
+  py -3.13 -m venv --system-site-packages .venv
   if errorlevel 1 goto failed
 )
-".venv\Scripts\python.exe" -c "import sys; sys.exit(0 if sys.version_info[:2] == (3,13) else 1)"
-if errorlevel 1 (
-  echo The existing .venv was created with another Python version.
-  echo Delete the project .venv folder and run this installer again.
-  pause
-  exit /b 1
-)
-echo Installing only from offline_packages. No internet access will be used.
+echo Installing only missing or incompatible packages from offline_packages.
+echo Compatible globally installed packages will be reused.
 ".venv\Scripts\python.exe" -m pip install --no-index --find-links="%CD%\offline_packages" -r requirements-offline.txt
 if errorlevel 1 goto failed
-echo Offline installation completed for Python 3.13.
+echo Offline installation completed. Existing compatible packages were reused.
 pause
 exit /b 0
 :failed
 echo.
-echo Installation failed. Check that offline_packages contains Python 3.13 x64 wheels and all dependencies.
+echo Installation failed. Check that offline_packages contains Python 3.13 x64 wheels for missing packages and dependencies.
 pause
 exit /b 1
