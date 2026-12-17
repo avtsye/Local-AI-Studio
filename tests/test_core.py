@@ -9,6 +9,7 @@ import tokenizer as bpe
 import external_runtime
 import tempfile
 import json
+from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("local_ai_server", ROOT / "app" / "server.py")
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
@@ -114,6 +115,22 @@ class PersistenceTests(unittest.TestCase):
             target.write_text("old", encoding="utf-8")
             server.atomic_torch_save(FakeTorch, {"value": "new"}, target)
             self.assertEqual(target.read_text(encoding="utf-8"), "new")
+
+    def test_prepare_corpus_writes_source_aware_train_and_validation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            data_a = root / "a.txt"
+            data_b = root / "b.txt"
+            data_a.write_text("\\n\\n".join("מקור א פסקה מספר " + str(i) for i in range(12)), encoding="utf-8")
+            data_b.write_text("\\n\\n".join("מקור ב פסקה מספר " + str(i) for i in range(12)), encoding="utf-8")
+            processed = root / "data" / "processed"
+            processed.mkdir(parents=True)
+            with patch.object(server, "dataset_files", return_value=[data_a, data_b]), patch.object(server, "PROCESSED", processed), patch.object(server, "ROOT", root):
+                result = server.prepare_corpus()
+            self.assertEqual(result["split_strategy"], "source")
+            self.assertGreater(result["train_paragraphs"], 0)
+            self.assertGreater(result["validation_paragraphs"], 0)
+            self.assertTrue((processed / "corpus-test.txt").is_file())
 
     def test_crawler_jsonl_pages_keep_site_origin_as_source(self):
         with tempfile.TemporaryDirectory() as temp:
