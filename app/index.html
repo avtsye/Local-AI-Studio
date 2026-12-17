@@ -1,70 +1,120 @@
 <!doctype html>
 <html lang="he" dir="rtl">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Local AI Studio</title>
 <style>
-:root{font-family:Arial,"Segoe UI",sans-serif;color:#202938;background:#f4f6f9}
-*{box-sizing:border-box}body{margin:0}.shell{max-width:1100px;margin:auto;padding:24px}
-header{background:#182536;color:white;padding:24px;border-radius:16px;margin-bottom:18px}
-h1{margin:0 0 8px;font-size:27px}header p{margin:0;color:#d3deeb}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
-.card{background:white;border:1px solid #e1e6ed;border-radius:14px;padding:18px;box-shadow:0 2px 8px #172b4309}
-.card h2{font-size:18px;margin:0 0 12px}.metric{font-size:27px;font-weight:700}.muted{color:#667386;font-size:13px}
-.status{display:inline-block;border-radius:20px;padding:5px 10px;background:#fff2d6;color:#795400;font-size:12px}
-label{display:block;font-weight:600;margin:12px 0 6px}
-input,textarea{width:100%;border:1px solid #ccd5e0;border-radius:9px;padding:10px;font:inherit}
-textarea{min-height:150px;resize:vertical}
-button{border:0;border-radius:9px;background:#2459a6;color:white;padding:11px 16px;font:inherit;cursor:pointer;margin-top:12px}
-button:disabled{opacity:.45;cursor:not-allowed}.wide{width:100%}
-.notice{background:#fff8e8;border:1px solid #f0dba8;padding:12px;border-radius:10px;line-height:1.6}
-ul{padding-right:20px}.row{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #edf0f4;padding:9px 0}
-footer{color:#718096;font-size:12px;padding:20px 2px}
-</style>
-</head>
+:root{font-family:Arial,"Segoe UI",sans-serif;color:#1f2937;background:#f3f5f8}
+*{box-sizing:border-box}body{margin:0}.shell{max-width:1180px;margin:auto;padding:22px}
+header{background:#172638;color:#fff;padding:24px;border-radius:16px;margin-bottom:16px}
+h1{margin:0 0 8px;font-size:27px}header p{margin:0;color:#d4dfeb;line-height:1.6}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:14px;margin-bottom:14px}
+.card{background:#fff;border:1px solid #e1e6ed;border-radius:13px;padding:17px;min-width:0}
+h2{font-size:18px;margin:0 0 12px}h3{font-size:15px;margin:16px 0 8px}
+.metric{font-size:25px;font-weight:700}.muted{color:#687589;font-size:13px;line-height:1.55}
+label{display:block;font-weight:600;margin:11px 0 5px;font-size:14px}
+input,select,textarea{width:100%;border:1px solid #ccd5e0;border-radius:8px;padding:10px;font:inherit;background:white;color:inherit}
+textarea{min-height:115px;resize:vertical}button{border:0;border-radius:8px;background:#2459a6;color:#fff;padding:10px 15px;font:inherit;cursor:pointer;margin-top:10px}
+button.secondary{background:#e8edf4;color:#243448}button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;border-bottom:1px solid #edf0f4;padding:9px 0}
+.row span:first-child{overflow-wrap:anywhere}.pill{display:inline-block;background:#eef2f7;color:#40516a;border-radius:20px;padding:4px 9px;font-size:12px}
+.notice{background:#fff8e8;border:1px solid #efdcae;padding:12px;border-radius:9px;line-height:1.6;font-size:13px}
+.progress{height:8px;background:#e9edf2;border-radius:9px;overflow:hidden;margin:10px 0}.bar{height:100%;background:#2c68ac;width:0%;transition:width .2s}
+.chatlog{background:#f7f9fb;border-radius:9px;padding:10px;min-height:80px;max-height:260px;overflow:auto;white-space:pre-wrap;line-height:1.6}
+.chatline{padding:8px;border-bottom:1px solid #e5eaf0}.chatline b{display:block;font-size:12px;color:#52657d}
+footer{font-size:12px;color:#748094;padding:12px 2px}
+@media(max-width:600px){.shell{padding:12px}header{padding:18px}}
+</style></head>
 <body><main class="shell">
-<header><h1>Local AI Studio</h1><p>סביבת יצירה, אימון והרצה של מודלי שפה – מקומית במחשב שלך</p></header>
+<header><h1>Local AI Studio</h1><p>סביבת עבודה מקומית לניהול נתונים, אימון ניסיוני ושיחה עם מודלי שפה בעברית.</p><p style="margin-top:9px"><span class="pill">localhost בלבד</span> <span class="pill">ללא שירותי ענן</span> <span class="pill">עברית RTL</span></p></header>
 <section class="grid">
-<div class="card"><h2>מצב המערכת</h2><div class="metric" id="appState">בודק…</div><p class="muted" id="pyInfo"></p><span class="status">מצב מקומי – ללא חיבור חיצוני</span></div>
-<div class="card"><h2>מאגרי אימון</h2><div class="metric" id="fileCount">—</div><p class="muted" id="charCount">טוען נתונים…</p></div>
-<div class="card"><h2>מנוע אימון</h2><div class="metric" id="torchState">בודק…</div><p class="muted" id="trainInfo">האימון עדיין אינו מוגדר בגרסה הראשונית.</p></div>
+<div class="card"><h2>מצב המערכת</h2><div class="metric" id="state">בודק…</div><div class="muted" id="sysinfo"></div></div>
+<div class="card"><h2>מאגר נתונים</h2><div class="metric" id="files">—</div><div class="muted" id="chars">מסמכים ותווים</div></div>
+<div class="card"><h2>סביבת אימון</h2><div class="metric" id="torch">בודק…</div><div class="muted" id="memory"></div></div>
 </section>
-<section class="grid" style="margin-top:14px">
+<section class="grid">
 <div class="card">
-<h2>הוספת טקסט למאגר</h2><p class="muted">הטקסט יישמר כקובץ UTF-8 במחשב. בגרסה זו ניתן להוסיף טקסט בהדבקה.</p>
-<label for="docName">שם המסמך</label><input id="docName" value="hebrew-text" maxlength="48">
-<label for="docText">תוכן</label><textarea id="docText" placeholder="הדבק כאן טקסט עברי..."></textarea>
-<button class="wide" id="saveBtn">שמירת הטקסט במאגר</button><p id="saveResult" class="muted" aria-live="polite"></p>
+<h2>1. הוספת נתונים</h2><p class="muted">ייבוא קובצי TXT, CSV או JSONL מהמחשב. העיבוד מתבצע מקומית.</p>
+<label for="file">בחירת קובץ</label><input id="file" type="file" accept=".txt,.csv,.jsonl,text/plain,text/csv,application/json">
+<label for="format">סוג הקובץ</label><select id="format"><option value="txt">TXT – טקסט פשוט</option><option value="csv">CSV – טבלה</option><option value="jsonl">JSONL – שורה לכל רשומה</option></select>
+<label for="filename">שם במאגר</label><input id="filename" value="hebrew-dataset">
+<button id="importBtn">ייבוא למאגר</button><p class="muted" id="importMsg" aria-live="polite"></p>
+<hr style="border:0;border-top:1px solid #edf0f4;margin:16px 0">
+<h3>הדבקת טקסט</h3><label for="pname">שם המסמך</label><input id="pname" value="pasted-text">
+<label for="paste">תוכן</label><textarea id="paste" placeholder="הדבק כאן טקסט..."></textarea><button id="pasteBtn">שמירת הטקסט</button>
 </div>
-<div class="card"><h2>קבצים במאגר</h2><div id="datasetList" class="muted">טוען…</div></div>
+<div class="card">
+<h2>2. הכנת המאגר</h2><p class="muted">איחוד המסמכים, ניקוי רווחים, הסרת פסקאות כפולות ויצירת corpus מקומי.</p>
+<button id="prepareBtn">עיבוד והכנת המאגר</button><div id="prepMsg" class="muted" aria-live="polite"></div>
+<h3>מסמכים שנשמרו</h3><div id="datasetList" class="muted">טוען…</div>
+</div>
 </section>
-<section class="card" style="margin-top:14px">
-<h2>תוכנית העבודה</h2>
-<div class="notice"><b>חשוב:</b> זו תשתית ראשונית לניהול מקומי, ולא מנוע אימון פעיל עדיין. לא יוצג כפתור אימון מדומה. לפני אימון נתקין חבילת PyTorch וכלים מתאימים ממקור התקנה לא מקוון, ונוסיף בדיקות התאמה לזיכרון המחשב.</div>
-<ul><li>שלב 1 – ממשק מקומי וניהול מאגרי טקסט: זמין.</li><li>שלב 2 – ניקוי נתונים, חלוקה לאימון/בדיקה ו-Tokenizer עברי.</li><li>שלב 3 – מודל Transformer קטן לאימון מאפס.</li><li>שלב 4 – מסלול התאמת מודל קיים מקובץ מקומי.</li><li>שלב 5 – הרצה ושיחה מקומית, שמירת גרסאות וייצוא.</li></ul>
+<section class="grid">
+<div class="card">
+<h2>3. אימון Scratch</h2><p class="muted">אימון Transformer זעיר חדש ממשקולות אקראיות, ברמת תווים. מיועד לניסוי טכני בלבד.</p>
+<label for="modelName">שם המודל</label><input id="modelName" value="hebrew-scratch">
+<label for="steps">מספר צעדי אימון (10–2000)</label><input id="steps" type="number" min="10" max="2000" value="100">
+<label for="batch">גודל אצווה (1–16)</label><input id="batch" type="number" min="1" max="16" value="4">
+<label for="block">אורך רצף (16–128)</label><input id="block" type="number" min="16" max="128" value="64">
+<label for="width">רוחב מודל (32–128)</label><input id="width" type="number" min="32" max="128" value="64">
+<label for="layers">מספר שכבות (1–3)</label><input id="layers" type="number" min="1" max="3" value="2">
+<button id="trainBtn">התחלת אימון Scratch</button>
+</div>
+<div class="card">
+<h2>4. המשך אימון (Fine-tuning)</h2><p class="muted">בגרסה זו ניתן להמשיך לאמן checkpoint שנוצר במערכת, עם אותו אוצר תווים ואותה ארכיטקטורה. טעינת מודלים חיצוניים עדיין אינה נתמכת.</p>
+<label for="resumeModel">מודל להמשך אימון</label><select id="resumeModel"><option value="">בחר מודל</option></select>
+<label for="ftSteps">צעדי אימון נוספים</label><input id="ftSteps" type="number" min="10" max="2000" value="100">
+<button id="ftBtn" class="secondary">המשך אימון מהמודל</button>
+<div class="notice" style="margin-top:12px">Fine-tuning כללי למודלים חיצוניים (למשל מודלים בפורמטים אחרים) דורש מתאם ייעודי לכל ארכיטקטורה. הוא לא מסומן כאן כנתמך.</div>
+</div>
 </section>
-<footer>Local AI Studio 0.1.0 · השרת מקשיב לכתובת 127.0.0.1 בלבד.</footer>
+<section class="grid">
+<div class="card">
+<h2>5. התקדמות אימון</h2><div id="trainStatus" class="muted">לא מתבצע אימון.</div><div class="progress"><div class="bar" id="progress"></div></div><div id="loss" class="muted"></div><button class="secondary" id="refreshBtn">רענון מצב</button>
+</div>
+<div class="card">
+<h2>6. מודלים שנוצרו</h2><div id="modelList" class="muted">טוען…</div>
+</div>
+</section>
+<section class="card" style="margin-bottom:14px">
+<h2>7. שיחה עם מודל מקומי</h2><p class="muted">בחר מודל שנוצר במערכת, כתוב הודעה וקבל המשך טקסט שנוצר על ידו. מודל זעיר שאומן על מעט נתונים אינו עוזר שיחה איכותי.</p>
+<label for="chatModel">מודל</label><select id="chatModel"><option value="">בחר מודל</option></select>
+<div id="chatlog" class="chatlog" aria-live="polite">השיחה תופיע כאן.</div>
+<label for="message">הודעה</label><textarea id="message" style="min-height:75px" placeholder="כתוב הודעה..."></textarea>
+<button id="sendBtn">שליחת הודעה למודל</button><p id="chatNotice" class="muted"></p>
+</section>
+<section class="card">
+<h2>הערות חשובות ומגבלות</h2><div class="notice">במחשב היעד שלך (i3-1215U, ‏8GB RAM וגרפיקה משולבת) יש להתחיל בניסויים קטנים. אימון Scratch כאן הוא Transformer ניסיוני ברמת תווים, לא מודל שיחה מתקדם. לא כל מודל חיצוני ניתן לטעינה או לייצוא כ-GGUF; נדרש מתאם תואם לארכיטקטורה.</div>
+<p class="muted">כל הקבצים נשמרים בתיקיית הפרויקט. השרת מקשיב ל-127.0.0.1 בלבד. לא מתבצעות פניות לרשת. אין להעלות למאגר GitHub מסמכים פרטיים או נתוני אימון אישיים.</p>
+</section>
+<footer>Local AI Studio 0.2.0 · ממשק מקומי · אימון דורש התקנת PyTorch תואם במצב לא מקוון.</footer>
 </main>
 <script>
+const $=id=>document.getElementById(id);
+async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const d=await r.json();if(!r.ok)throw new Error(d.error||'הפעולה נכשלה');return d}
+function addChat(who,txt){const line=document.createElement('div');line.className='chatline';const b=document.createElement('b');b.textContent=who;const span=document.createElement('span');span.textContent=txt;line.append(b,span);$('chatlog').append(line);$('chatlog').scrollTop=$('chatlog').scrollHeight}
 async function refresh(){
  try{
-  const s=await (await fetch('/api/status')).json();
-  document.getElementById('appState').textContent='פעיל';
-  document.getElementById('pyInfo').textContent='Python '+s.python;
-  document.getElementById('fileCount').textContent=s.dataset_files;
-  document.getElementById('charCount').textContent=s.dataset_characters.toLocaleString('he-IL')+' תווים שמורים';
-  document.getElementById('torchState').textContent=s.torch.available?'מותקן':'לא מותקן';
-  document.getElementById('trainInfo').textContent=s.torch.available?'PyTorch '+s.torch.version+' זמין; מנוע האימון טרם הוגדר.':'נדרשת התקנה לא מקוונת של PyTorch לפני פיתוח האימון.';
-  const d=await (await fetch('/api/datasets')).json(), list=document.getElementById('datasetList'); list.replaceChildren();
-  if(!d.items.length) list.textContent='עדיין לא נוספו מסמכים.';
-  d.items.forEach(x=>{const div=document.createElement('div');div.className='row';const a=document.createElement('span');a.textContent=x.name;const b=document.createElement('span');b.textContent=x.characters.toLocaleString('he-IL')+' תווים';div.append(a,b);list.append(div)});
- }catch(e){document.getElementById('appState').textContent='שגיאת חיבור';}
+ const s=await api('/api/status');$('state').textContent='פעיל';$('sysinfo').textContent='Python '+s.python+' · גרסה '+s.app_version;
+ $('files').textContent=s.dataset_files;$('chars').textContent=s.dataset_characters.toLocaleString('he-IL')+' תווים';
+ $('torch').textContent=s.torch.available?'PyTorch זמין':'PyTorch חסר';$('memory').textContent=s.memory.total_mb?'זיכרון RAM: '+s.memory.available_mb+'MB פנויים מתוך '+s.memory.total_mb+'MB':'מידע זיכרון אינו זמין';
+ const d=await api('/api/datasets');$('datasetList').replaceChildren();
+ if(!d.items.length)$('datasetList').textContent='לא נוספו מסמכים.';
+ d.items.forEach(x=>{const div=document.createElement('div');div.className='row';const a=document.createElement('span');a.textContent=x.name;const b=document.createElement('span');b.textContent=x.characters.toLocaleString('he-IL')+' תווים';div.append(a,b);$('datasetList').append(div)});
+ const m=await api('/api/models');['resumeModel','chatModel'].forEach(id=>{const sel=$(id),old=sel.value;sel.replaceChildren(new Option('בחר מודל',''));m.items.forEach(x=>sel.add(new Option(x.model_id+' · '+x.training_steps+' צעדים',x.model_id)));if([...sel.options].some(o=>o.value===old))sel.value=old});
+ $('modelList').replaceChildren();if(!m.items.length)$('modelList').textContent='עדיין לא נוצרו מודלים.';
+ m.items.forEach(x=>{const div=document.createElement('div');div.className='row';const a=document.createElement('span');a.textContent=x.model_id;const b=document.createElement('span');b.textContent='loss '+Number(x.final_loss).toFixed(3);div.append(a,b);$('modelList').append(div)});
+ const t=await api('/api/training');$('trainStatus').textContent=t.message;$('progress').style.width=(t.max_steps?Math.min(100,100*t.step/t.max_steps):0)+'%';$('loss').textContent=t.loss===null?'':('Loss: '+t.loss);
+ }catch(e){$('state').textContent='שגיאת מערכת';$('sysinfo').textContent=e.message}
 }
-document.getElementById('saveBtn').addEventListener('click',async()=>{
- const btn=document.getElementById('saveBtn'), result=document.getElementById('saveResult');btn.disabled=true;result.textContent='שומר…';
- try{const r=await fetch('/api/datasets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('docName').value,content:document.getElementById('docText').value})});const data=await r.json();if(!r.ok)throw new Error(data.error||'שמירה נכשלה');result.textContent='נשמר בהצלחה: '+data.saved;document.getElementById('docText').value='';await refresh()}
- catch(e){result.textContent='שגיאה: '+e.message}finally{btn.disabled=false}
-});
-refresh();
+$('importBtn').onclick=async()=>{const f=$('file').files[0];if(!f){$('importMsg').textContent='בחר קובץ תחילה.';return}if(f.size>12*1024*1024){$('importMsg').textContent='הקובץ גדול מ-12MB.';return}
+ $('importBtn').disabled=true;try{const content=await f.text();const r=await api('/api/datasets',{name:$('filename').value||f.name,format:$('format').value,content});$('importMsg').textContent='נשמר: '+r.saved+' ('+r.characters+' תווים)';await refresh()}catch(e){$('importMsg').textContent=e.message}finally{$('importBtn').disabled=false}};
+$('pasteBtn').onclick=async()=>{try{const r=await api('/api/datasets',{name:$('pname').value,format:'txt',content:$('paste').value});$('importMsg').textContent='נשמר: '+r.saved;$('paste').value='';await refresh()}catch(e){$('importMsg').textContent=e.message}};
+$('prepareBtn').onclick=async()=>{try{const r=await api('/api/prepare');$('prepMsg').textContent='הושלם: '+r.unique_paragraphs+' פסקאות ייחודיות, '+r.characters+' תווים. קובץ: '+r.corpus_path;await refresh()}catch(e){$('prepMsg').textContent=e.message}};
+async function startTraining(resume){const cfg={model_name:$('modelName').value,max_steps:resume?Number($('ftSteps').value):Number($('steps').value),batch_size:Number($('batch').value),block_size:Number($('block').value),embedding_dim:Number($('width').value),layers:Number($('layers').value)};if(resume)cfg.resume_model=$('resumeModel').value;if(resume&&!cfg.resume_model){$('trainStatus').textContent='בחר מודל להמשך אימון.';return}try{await api('/api/train',cfg);$('trainStatus').textContent='האימון התחיל.';poll()}catch(e){$('trainStatus').textContent=e.message}}
+$('trainBtn').onclick=()=>startTraining(false);$('ftBtn').onclick=()=>startTraining(true);$('refreshBtn').onclick=refresh;
+async function poll(){await refresh();try{const t=await api('/api/training');if(t.running)setTimeout(poll,2500)}catch(e){}}
+$('sendBtn').onclick=async()=>{const message=$('message').value.trim(),model_id=$('chatModel').value;if(!model_id||!message){$('chatNotice').textContent='בחר מודל וכתוב הודעה.';return}
+ $('sendBtn').disabled=true;addChat('אתה',message);$('message').value='';$('chatNotice').textContent='המודל מייצר תשובה…';try{const r=await api('/api/chat',{model_id,message,max_tokens:160});addChat('המודל',r.answer||'');$('chatNotice').textContent=r.notice}catch(e){$('chatNotice').textContent=e.message}finally{$('sendBtn').disabled=false}};
+refresh();setInterval(refresh,8000);
 </script></body></html>
