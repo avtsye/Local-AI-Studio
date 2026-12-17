@@ -524,6 +524,42 @@ def load_sft_conversations(dataset_paths):
     records, _errors = load_sft_records(dataset_paths)
     return [record["messages"] for record in records]
 
+def _select_validation_window_indices(count, max_windows=32):
+    """Choose a deterministic, evenly spaced subset of validation windows."""
+    count = max(0, int(count))
+    limit = max(1, int(max_windows))
+    if count <= limit:
+        return list(range(count))
+    if limit == 1:
+        return [count // 2]
+    return sorted({round(index * (count - 1) / (limit - 1)) for index in range(limit)})
+
+
+def _evaluate_sft_windows(model, validation_windows, torch, max_windows=32):
+    """Evaluate a stable, bounded set of windows, weighted by assistant target tokens."""
+    indices = _select_validation_window_indices(len(validation_windows), max_windows)
+    if not indices:
+        return None
+    weighted_loss = 0.0
+    target_tokens = 0
+    model.eval()
+    try:
+        with torch.no_grad():
+            for index in indices:
+                input_values, label_values = validation_windows[index]
+                count = sum(label != -100 for label in label_values)
+                if count <= 0:
+                    continue
+                input_ids = torch.tensor(input_values, dtype=torch.long).unsqueeze(0)
+                labels = torch.tensor(label_values, dtype=torch.long).unsqueeze(0)
+                loss = model(input_ids=input_ids, labels=labels).loss
+                weighted_loss += float(loss.item()) * count
+                target_tokens += count
+    finally:
+        model.train()
+    return weighted_loss / target_tokens if target_tokens else None
+
+
 def train_lora_sft(model_id, dataset_paths, adapter_name, steps=100, sequence_length=96, rank=4, stop_event=None, progress_callback=None):
     """Supervised fine-tuning: only assistant content contributes to the loss."""
     try:
@@ -665,12 +701,7 @@ def train_lora_sft(model_id, dataset_paths, adapter_name, steps=100, sequence_le
         last_loss = float(loss.item())
         if step == 1 or step % 5 == 0 or step == total_steps:
             if val_windows:
-                model.eval()
-                with torch.no_grad():
-                    vx, vy = random.choice(val_windows)
-                    vloss = model(input_ids=torch.tensor(vx, dtype=torch.long).unsqueeze(0), labels=torch.tensor(vy, dtype=torch.long).unsqueeze(0)).loss
-                    validation_loss = float(vloss.item())
-                model.train()
+                validation_loss = _evaluate_sft_windows(model, val_windows, torch)
             metric = {"step": step, "train_loss": round(last_loss, 6), "validation_loss": round(validation_loss, 6) if validation_loss is not None else None, "timestamp": datetime.datetime.now().isoformat(timespec="seconds"), "objective": "assistant_tokens_only"}
             with history_path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(metric, ensure_ascii=False) + "\n")
