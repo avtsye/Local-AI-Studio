@@ -21,6 +21,7 @@ def train(text, vocab_size=512):
             break
         merged = pair[0] + pair[1]
         merges.append([pair[0], pair[1], merged])
+        symbols.add(merged)
         out, i = [], 0
         while i < len(tokens):
             if i + 1 < len(tokens) and tokens[i] == pair[0] and tokens[i+1] == pair[1]:
