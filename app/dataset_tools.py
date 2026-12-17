@@ -60,14 +60,30 @@ def stable_source_split(items, validation_fraction=0.1, test_fraction=0.1, key="
         source = str(item.get(key, "unknown"))
         groups.setdefault(source, []).append(item)
     train, validation, test = [], [], []
+    assignments = {}
     for source in sorted(groups):
         bucket = int.from_bytes(hashlib.sha256(source.encode("utf-8")).digest()[:8], "big") / 2**64
         if bucket < test_fraction:
-            test.extend(groups[source])
+            assignments[source] = "test"
         elif bucket < test_fraction + validation_fraction:
-            validation.extend(groups[source])
+            assignments[source] = "validation"
         else:
-            train.extend(groups[source])
+            assignments[source] = "train"
+    sources = sorted(groups)
+    if validation_fraction > 0 and len(sources) >= 2 and "validation" not in assignments.values():
+        candidate = next((source for source in reversed(sources) if assignments[source] == "train"), None)
+        if candidate is not None and sum(value == "train" for value in assignments.values()) > 1:
+            assignments[candidate] = "validation"
+    if test_fraction > 0 and len(sources) >= 3 and "test" not in assignments.values():
+        candidate = next((source for source in reversed(sources) if assignments[source] == "train"), None)
+        if candidate is not None and sum(value == "train" for value in assignments.values()) > 1:
+            assignments[candidate] = "test"
+    if "train" not in assignments.values() and len(sources) > 1:
+        candidate = next((source for source in sources if assignments[source] != "train"), None)
+        if candidate is not None:
+            assignments[candidate] = "train"
+    for source, split_name in assignments.items():
+        {"train": train, "validation": validation, "test": test}[split_name].extend(groups[source])
     return {"train": train, "validation": validation, "test": test}
 
 
