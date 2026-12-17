@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile Python files
-        run: python -m py_compile app/server.py
+        run: python -m py_compile app/server.py app/tokenizer.py app/external_runtime.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Verify required project files
@@ -31,4 +31,6 @@ jobs:
           test -f run.bat
           test -f install_offline.bat
           test -f app/index.html
+          test -f app/tokenizer.py
+          test -f app/external_runtime.py
           test -f PROJECT_PLAN_HE.md
