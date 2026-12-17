@@ -81,6 +81,7 @@ def status_payload():
         "host": HOST, "port": PORT, "offline_mode": True,
         "dataset_files": len(files), "dataset_characters": total_chars,
         "torch": {"available": torch is not None, "version": getattr(torch, "__version__", None) if torch else None},
+        "external_dependencies": external_runtime.dependencies(),
         "memory": memory, "models": len(model_dirs()),
         "training": dict(TRAIN_STATE)
     }
@@ -226,9 +227,14 @@ def lora_worker(config):
         corpus_path = PROCESSED / "corpus.txt"
         if not corpus_path.exists():
             prepare_corpus()
-        def progress(step, total, loss):
+        def progress(step, total, loss, validation_loss, perplexity):
             with TRAIN_LOCK:
-                TRAIN_STATE.update({"step": step, "max_steps": total, "loss": round(loss, 6), "message": f"אימון LoRA: צעד {step} מתוך {total}"})
+                TRAIN_STATE.update({
+                    "step": step, "max_steps": total, "loss": round(loss, 6),
+                    "validation_loss": round(validation_loss, 6) if validation_loss is not None else None,
+                    "perplexity": perplexity,
+                    "message": f"אימון LoRA: צעד {step} מתוך {total}"
+                })
         result = external_runtime.train_lora(
             str(config.get("base_model", "")), corpus_path,
             str(config.get("adapter_name", "hebrew-lora")),
@@ -237,7 +243,7 @@ def lora_worker(config):
         )
         with TRAIN_LOCK:
             stopped = STOP_EVENT.is_set()
-            TRAIN_STATE.update({"running": False, "status": "stopped" if stopped else "completed", "message": "אימון LoRA נעצר ונשמר מתאם." if stopped else "אימון LoRA הסתיים ונשמר מתאם מקומי.", "step": result["steps"], "model_id": result["model_id"], "loss": result["final_loss"]})
+            TRAIN_STATE.update({"running": False, "status": "stopped" if stopped else "completed", "message": "אימון LoRA נעצר ונשמר מתאם." if stopped else "אימון LoRA הסתיים ונשמר מתאם מקומי.", "step": result["steps"], "model_id": result["model_id"], "loss": result["final_loss"], "validation_loss": result["validation_loss"], "perplexity": result["perplexity"]})
     except Exception as exc:
         with TRAIN_LOCK:
             TRAIN_STATE.update({"running": False, "status": "error", "message": str(exc)})
