@@ -232,7 +232,7 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
     if stream_callback is not None:
         from transformers import TextIteratorStreamer
         import threading
-        streamer = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True, timeout=300.0)
+        streamer = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True, timeout=None)
         generation_errors = []
         def run_generation():
             try:
@@ -272,7 +272,7 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
                             stream_callback(safe)
                         pending = pending[-keep:] if keep else ""
         finally:
-            worker.join(timeout=305)
+            worker.join()
         if generation_errors:
             raise RuntimeError("יצירת התשובה בזרימה נכשלה: " + str(generation_errors[0]))
         if pending and not stop_emitted and stream_callback is not None:
