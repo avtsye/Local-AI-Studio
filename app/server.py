@@ -391,7 +391,7 @@ class Handler(BaseHTTPRequestHandler):
                     if TRAIN_STATE["running"]: raise ValueError("כבר מתבצע אימון.")
                     if get_torch() is None: raise ValueError("PyTorch אינו מותקן. הוסף את חבילות ההתקנה המתאימות לתיקיית offline_packages והתקן אותן מקומית.")
                     STOP_EVENT.clear()
-                    TRAIN_STATE.update({"running":True,"status":"running","message":"מכין אימון…","step":0,"max_steps":min(max(int(body.get("max_steps",100)),10),2000),"loss":None,"validation_loss":None,"model_id":None})
+                    TRAIN_STATE.update({"running":True,"status":"running","message":"מכין אימון…","step":0,"max_steps":min(max(int(body.get("max_steps",100)),10),2000),"loss":None,"validation_loss":None,"perplexity":None,"model_id":None})
                 threading.Thread(target=train_worker,args=(body,),daemon=True).start()
                 self.send_json(202,{"started":True,"message":"האימון התחיל ברקע."})
             elif path == "/api/stop":
