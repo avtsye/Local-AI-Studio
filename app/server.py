@@ -176,7 +176,7 @@ def train_worker(config):
         torch.save({"state_dict": model.state_dict(), "chars": chars,
                     "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
                     "vocab_size": len(chars)}, outdir / "checkpoint.pt")
-        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-char", "language": "hebrew", "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": steps, "final_loss": float(loss.item()), "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
+        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-char", "language": "hebrew", "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": steps, "final_loss": float(loss.item()), "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
         with TRAIN_LOCK:
             TRAIN_STATE.update({"running": False, "status": "completed", "message": "האימון הסתיים ונשמר checkpoint.", "step": steps, "model_id": model_id, "loss": round(float(loss.item()), 4)})
     except Exception as exc:
