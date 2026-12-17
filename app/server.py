@@ -3,6 +3,8 @@ from pathlib import Path
 import json, urllib.parse, datetime, sys, threading, csv, io, re, traceback, random
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "app"))
+import tokenizer as bpe
 DATASETS = ROOT / "data" / "datasets"
 PROCESSED = ROOT / "data" / "processed"
 MODELS = ROOT / "models"
@@ -113,9 +115,10 @@ def train_worker(config):
         text = corpus_path.read_text(encoding="utf-8")
         if len(text) < 300:
             raise RuntimeError("נדרשים לפחות 300 תווים במאגר כדי להתחיל ניסוי אימון.")
-        chars = sorted(set(text))
-        stoi = {ch: i for i, ch in enumerate(chars)}
-        data = torch.tensor([stoi[c] for c in text], dtype=torch.long)
+        tokenizer = bpe.train(text, int(config.get("vocab_size", 512)))
+        vocab = tokenizer["vocab"]
+        encoded = bpe.encode(text, tokenizer)
+        data = torch.tensor(encoded, dtype=torch.long)
         block = min(int(config.get("block_size", 64)), 128, len(data) - 2)
         batch = min(int(config.get("batch_size", 8)), 16)
         steps = min(max(int(config.get("max_steps", 100)), 10), 2000)
@@ -129,12 +132,12 @@ def train_worker(config):
         class TinyGPT(torch.nn.Module):
             def __init__(self):
                 super().__init__()
-                self.token = torch.nn.Embedding(len(chars), width)
+                self.token = torch.nn.Embedding(len(vocab), width)
                 self.position = torch.nn.Embedding(block, width)
                 layer = torch.nn.TransformerEncoderLayer(d_model=width, nhead=heads, dim_feedforward=width*4, batch_first=True, dropout=0.0, activation="gelu")
                 self.blocks = torch.nn.TransformerEncoder(layer, num_layers=layers)
                 self.norm = torch.nn.LayerNorm(width)
-                self.head = torch.nn.Linear(width, len(chars))
+                self.head = torch.nn.Linear(width, len(vocab))
             def forward(self, idx, targets=None):
                 b, t = idx.shape
                 pos = torch.arange(t, device=idx.device)
@@ -142,7 +145,7 @@ def train_worker(config):
                 mask = torch.triu(torch.ones(t, t, device=idx.device, dtype=torch.bool), diagonal=1)
                 x = self.blocks(x, mask=mask)
                 logits = self.head(self.norm(x))
-                loss = torch.nn.functional.cross_entropy(logits.reshape(-1, len(chars)), targets.reshape(-1)) if targets is not None else None
+                loss = torch.nn.functional.cross_entropy(logits.reshape(-1, len(vocab)), targets.reshape(-1)) if targets is not None else None
                 return logits, loss
         model = TinyGPT()
         resume_id = config.get("resume_model")
@@ -152,7 +155,7 @@ def train_worker(config):
             if not resume_path.exists():
                 raise RuntimeError("לא נמצא checkpoint למודל שנבחר להמשך אימון.")
             checkpoint = torch.load(resume_path, map_location="cpu", weights_only=False)
-            if checkpoint.get("chars") != chars or checkpoint.get("config", {}).get("embedding_dim") != width or checkpoint.get("config", {}).get("block_size") != block or checkpoint.get("config", {}).get("layers") != layers:
+            if checkpoint.get("tokenizer") != tokenizer or checkpoint.get("config", {}).get("embedding_dim") != width or checkpoint.get("config", {}).get("block_size") != block or checkpoint.get("config", {}).get("layers") != layers:
                 raise RuntimeError("המשך אימון דורש מאגר תווים והגדרות ארכיטקטורה זהים למודל המקורי.")
             model.load_state_dict(checkpoint["state_dict"])
         optimizer = torch.optim.AdamW(model.parameters(), lr=float(config.get("learning_rate", 0.0005)))
@@ -195,15 +198,15 @@ def train_worker(config):
                     TRAIN_STATE.update({"step": step, "loss": metric["train_loss"], "validation_loss": validation_loss, "message": f"מאמן מודל זעיר: שלב {step} מתוך {steps}", "model_id": model_id})
             if step % 50 == 0 or step == steps or STOP_EVENT.is_set():
                 torch.save({"state_dict": model.state_dict(), "optimizer_state": optimizer.state_dict(),
-                            "global_step": global_step, "chars": chars,
+                            "global_step": global_step, "tokenizer": tokenizer,
                             "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
-                            "vocab_size": len(chars)}, outdir / "checkpoint.pt")
+                            "vocab_size": len(vocab)}, outdir / "checkpoint.pt")
         model.eval()
         torch.save({"state_dict": model.state_dict(), "optimizer_state": optimizer.state_dict(),
-                    "global_step": start_step + completed_steps, "chars": chars,
+                    "global_step": start_step + completed_steps, "tokenizer": tokenizer,
                     "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
                     "vocab_size": len(chars)}, outdir / "checkpoint.pt")
-        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-char", "language": "hebrew", "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": start_step + completed_steps, "final_loss": float(loss.item()), "validation_loss": validation_loss, "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
+        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-BPE", "language": "hebrew", "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": start_step + completed_steps, "final_loss": float(loss.item()), "validation_loss": validation_loss, "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
         stopped = STOP_EVENT.is_set()
         with TRAIN_LOCK:
             TRAIN_STATE.update({"running": False, "status": "stopped" if stopped else "completed", "message": "האימון נעצר ונשמר checkpoint שניתן להמשיך ממנו." if stopped else "האימון הסתיים ונשמר checkpoint.", "step": completed_steps, "model_id": model_id, "loss": round(float(loss.item()), 4), "validation_loss": validation_loss})
@@ -221,7 +224,11 @@ def load_model(model_id):
     if not checkpoint_path.exists():
         raise RuntimeError("לא נמצא checkpoint למודל.")
     ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
-    chars = ckpt["chars"]
+    tokenizer = ckpt.get("tokenizer")
+    legacy_chars = ckpt.get("chars")
+    if tokenizer is None and legacy_chars is None:
+        raise RuntimeError("קובץ המודל אינו מכיל tokenizer מוכר.")
+    vocab = tokenizer["vocab"] if tokenizer else legacy_chars
     cfg = ckpt["config"]
     width, block, layers, heads = cfg["embedding_dim"], cfg["block_size"], cfg["layers"], cfg["heads"]
     class TinyGPT(torch.nn.Module):
@@ -242,12 +249,17 @@ def load_model(model_id):
     model = TinyGPT()
     model.load_state_dict(ckpt["state_dict"])
     model.eval()
-    return torch, model, {c:i for i,c in enumerate(chars)}, chars, block
+    return torch, model, tokenizer, vocab, block
 
 def generate(model_id, prompt, max_tokens=160):
-    torch, model, stoi, chars, block = load_model(model_id)
-    unknown = next(iter(stoi.values()))
-    ids = [stoi.get(c, unknown) for c in prompt[-block:]] or [unknown]
+    torch, model, tokenizer, vocab, block = load_model(model_id)
+    if tokenizer:
+        ids = bpe.encode(prompt, tokenizer)
+    else:
+        stoi = {c:i for i,c in enumerate(vocab)}
+        unknown = next(iter(stoi.values()))
+        ids = [stoi.get(c, unknown) for c in prompt[-block:]]
+    ids = ids[-block:] or [0]
     result = list(ids)
     with torch.no_grad():
         for _ in range(min(max(int(max_tokens), 1), 300)):
@@ -256,8 +268,8 @@ def generate(model_id, prompt, max_tokens=160):
             probs = torch.softmax(logits[0, -1, :], dim=-1)
             next_id = int(torch.multinomial(probs, num_samples=1).item())
             result.append(next_id)
-    generated = "".join(chars[i] for i in result[len(ids):])
-    return generated
+    generated_ids = result[len(ids):]
+    return bpe.decode(generated_ids, tokenizer) if tokenizer else "".join(vocab[i] for i in generated_ids)
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "LocalAIStudio/0.3"
