@@ -102,7 +102,7 @@ def status_payload():
     hardware = diagnostics.collect(ROOT)
     memory = {
         "available_mb": hardware["memory_available_mb"],
-        "total_mb": None,
+        "total_mb": hardware["memory_total_mb"],
     }
     return {
         "app_version": "0.8.0", "python": sys.version.split()[0],
