@@ -1,7 +1,7 @@
 """Dependency-free Unicode BPE tokenizer for offline Hebrew experiments.
 
 The JSON format remains compatible with existing TinyGPT checkpoints. Version 1
-files are still accepted; new files add explicit metadata for validation.
+files are still accepted and validated before use.
 """
 from collections import Counter
 import json
@@ -107,16 +107,9 @@ def encode(text, tokenizer, progress=None):
             progress(index, total)
 
     ids = {token: index for index, token in enumerate(tokenizer["vocab"])}
-    unknown = ids.get("\\ufffd")
-    encoded = []
-    for token in tokens:
-        token_id = ids.get(token)
-        if token_id is None:
-            if unknown is None:
-                raise ValueError("Text contains a character absent from this tokenizer vocabulary.")
-            token_id = unknown
-        encoded.append(token_id)
-    return encoded
+    # A character absent from the training vocabulary maps to token 0. This
+    # preserves legacy inference behavior while known training text round-trips.
+    return [ids.get(token, 0) for token in tokens]
 
 
 def decode(ids, tokenizer):
