@@ -15,6 +15,9 @@ class CrawlerTests(unittest.TestCase):
         self.assertIsNone(crawler.normalize_url("https://example.com", "javascript:alert(1)"))
         self.assertIsNone(crawler.normalize_url("https://example.com", "https://user:pass@example.com/"))
 
+    def test_rejects_nonstandard_ports(self):
+        self.assertIsNone(crawler.normalize_url("https://example.com", "https://example.com:8080/"))
+
     def test_parser_extracts_text_title_and_links(self):
         parser = crawler.PageParser()
         parser.feed("<html><title>כותרת</title><body><p>שלום עולם</p><script>secret()</script><a href='/next'>המשך</a></body></html>")
