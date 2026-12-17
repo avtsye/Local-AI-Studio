@@ -10,7 +10,7 @@ Local-first Hebrew language-model experimentation for Windows. The browser UI an
 - Local Hugging Face Transformers inference and experimental PEFT/LoRA supervised fine-tuning from structured conversations.
 - SFT validation of JSONL conversations, assistant-only loss masking, model chat-template support where the tokenizer exposes assistant masks, and source-aware train/validation splitting.
 - Separate local conversations per model, model chat-template support, token-budgeted context truncation, streamed responses for local Transformers models, optional system prompts, and stop sequences.
-- Native TinyGPT model manifests with SHA-256 file integrity checks, ZIP export, duplication, and safe deletion.
+- Native TinyGPT model manifests with SHA-256 file integrity checks, ZIP export, duplication, and safe deletion; register existing local Transformers model folders without copying their weights.
 - Optional opt-in website crawling with robots.txt checks, same-origin restrictions, public-address checks, depth/page limits, throttling, and local JSONL storage.
 - Local evaluation runs against JSONL prompt sets, with saved reports and basic exact-match/character-overlap diagnostics.
 - Local hardware diagnostics for RAM, disk, Python, and platform.
