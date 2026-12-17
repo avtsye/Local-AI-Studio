@@ -4,7 +4,7 @@
 
 ## יכולות קיימות בענף הפיתוח
 - ממשק עברי RTL ושרת Python מקומי המאזין ל-127.0.0.1 בלבד.
-- ייבוא TXT, CSV ו-JSONL, הדבקת טקסט והכנת corpus עם הסרת כפילויות מדויקות.
+- ייבוא TXT, CSV ו-JSONL, הדבקת טקסט והכנת corpus עם הסרת כפילויות מדויקות וחלוקה ל-Train/Validation/Test לפי מקור.
 - Tokenizer מסוג Unicode BPE עם אימות מבנה ובדיקות עברית, אנגלית, ניקוד וטקסט מעורב.
 - אימון Scratch של Transformer זעיר, שמירת Checkpoints אטומית ושחזור מצב Optimizer בהמשך אימון.
 - הרצת מודלי Hugging Face Transformers מקומיים ואימון ניסיוני PEFT/LoRA על שיחות מובנות.
