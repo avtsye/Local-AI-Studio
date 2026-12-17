@@ -231,7 +231,7 @@ def prepare_corpus():
         raise ValueError("לא נמצאו פסקאות טקסט תקינות במאגרי הנתונים.")
     sources = {item["source"] for item in records}
     if len(sources) > 1:
-        split = dataset_tools.stable_source_split(records, validation_fraction=0.1, test_fraction=0.05)
+        split = dataset_tools.stable_source_split(records, validation_fraction=0.1, test_fraction=0.05 if len(sources) >= 3 else 0.0)
         train_records, validation_records, test_records = split["train"], split["validation"], split["test"]
     else:
         # Single-file fallback: deterministic paragraph hashing; this is not
