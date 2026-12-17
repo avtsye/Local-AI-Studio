@@ -87,5 +87,44 @@ class CoreTests(unittest.TestCase):
             finally:
                 external_runtime.PRETRAINED = original
 
+class PersistenceTests(unittest.TestCase):
+    def test_atomic_checkpoint_save_preserves_previous_file_on_failure(self):
+        class BrokenTorch:
+            @staticmethod
+            def save(payload, path):
+                Path(path).write_text("partial", encoding="utf-8")
+                raise OSError("simulated disk failure")
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "checkpoint.pt"
+            target.write_text("known-good", encoding="utf-8")
+            with self.assertRaises(OSError):
+                server.atomic_torch_save(BrokenTorch, {"value": 1}, target)
+            self.assertEqual(target.read_text(encoding="utf-8"), "known-good")
+            self.assertFalse(target.with_name("checkpoint.pt.saving").exists())
+
+    def test_atomic_checkpoint_save_replaces_previous_file(self):
+        class FakeTorch:
+            @staticmethod
+            def save(payload, path):
+                Path(path).write_text(str(payload["value"]), encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "checkpoint.pt"
+            target.write_text("old", encoding="utf-8")
+            server.atomic_torch_save(FakeTorch, {"value": "new"}, target)
+            self.assertEqual(target.read_text(encoding="utf-8"), "new")
+
+    def test_model_manifest_detects_tampering(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "model.json").write_text("{}", encoding="utf-8")
+            server.write_model_manifest(folder)
+            self.assertTrue(server.verify_model_manifest(folder)["verified"])
+            (folder / "model.json").write_text('{"changed":true}', encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "אימות שלמות"):
+                server.verify_model_manifest(folder)
+
+
 if __name__ == "__main__":
     unittest.main()
