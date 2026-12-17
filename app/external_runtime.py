@@ -48,6 +48,44 @@ def _verify_adapter_manifest(folder):
             raise RuntimeError(f"אימות שלמות מתאם LoRA נכשל בקובץ {name}.")
     return True
 
+def estimate_model_memory_mb(folder, training=False):
+    """Estimate CPU RAM demand from local model config; returns None if unknown."""
+    config_path = Path(folder) / "config.json"
+    if not config_path.is_file():
+        return None
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        hidden = int(config.get("hidden_size") or config.get("n_embd") or config.get("d_model") or 0)
+        layers = int(config.get("num_hidden_layers") or config.get("n_layer") or config.get("n_layers") or 0)
+        vocab = int(config.get("vocab_size") or 0)
+        intermediate = int(config.get("intermediate_size") or config.get("n_inner") or hidden * 4)
+        if min(hidden, layers, vocab, intermediate) <= 0:
+            return None
+        parameters = 2 * vocab * hidden + layers * (4 * hidden * hidden + 3 * hidden * intermediate)
+        weight_and_runtime = parameters * 4 / (1024 * 1024)
+        return round(768 + weight_and_runtime * (1.8 if training else 1.35), 1)
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return None
+
+
+def enforce_memory_preflight(folder, training=False):
+    estimate = estimate_model_memory_mb(folder, training=training)
+    if estimate is None:
+        return {"estimate_mb": None, "warning": "לא ניתן לאמוד זיכרון לפי config.json."}
+    try:
+        import diagnostics
+        available = diagnostics.collect(ROOT)["memory_available_mb"]
+    except Exception:
+        available = None
+    if available is not None and estimate > available * 0.8:
+        action = "אימון" if training else "טעינה"
+        raise RuntimeError(
+            f"פעולת {action} בוטלה כדי למנוע מחסור בזיכרון: אומדן שמרני {estimate}MB, "
+            f"RAM פנוי {available}MB. בחר מודל קטן יותר או פנה זיכרון."
+        )
+    return {"estimate_mb": estimate, "warning": None}
+
+
 def dependencies():
     result = {"torch": None, "transformers": None, "accelerate": None, "peft": None}
     errors = {}
@@ -124,6 +162,7 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
     else:
         folder = _folder(model_id)
         base_folder = folder
+    enforce_memory_preflight(base_folder, training=False)
     key = str(folder)
     with LOCK:
         cached = CACHE.get(key)
@@ -401,6 +440,7 @@ def train_lora_sft(model_id, dataset_paths, adapter_name, steps=100, sequence_le
     if not conversations:
         raise RuntimeError("לא נותרו שיחות בקבוצת האימון לאחר חלוקת הנתונים.")
     base = _folder(model_id)
+    enforce_memory_preflight(base, training=True)
     tokenizer = AutoTokenizer.from_pretrained(str(base), local_files_only=True, trust_remote_code=False)
     model = AutoModelForCausalLM.from_pretrained(str(base), local_files_only=True, trust_remote_code=False, low_cpu_mem_usage=True, torch_dtype=torch.float32)
     suffixes = {"q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj", "c_attn", "c_proj", "query_key_value", "dense"}
