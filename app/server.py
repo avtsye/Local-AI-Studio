@@ -1,6 +1,6 @@
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-import json, urllib.parse, datetime, sys, threading, csv, io, re, traceback, random
+import json, urllib.parse, datetime, sys, threading, csv, io, re, traceback, random, zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
@@ -208,6 +208,7 @@ def train_worker(config):
                     "global_step": start_step + completed_steps, "tokenizer": tokenizer,
                     "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
                     "vocab_size": len(vocab)}, outdir / "checkpoint.pt")
+        bpe.save(tokenizer, outdir / "tokenizer.json")
         (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-BPE", "language": "hebrew", "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": start_step + completed_steps, "final_loss": float(loss.item()), "validation_loss": validation_loss, "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
         stopped = STOP_EVENT.is_set()
         with TRAIN_LOCK:
@@ -278,11 +279,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         with (LOGS / "server.log").open("a", encoding="utf-8") as f:
             f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} {fmt % args}\n")
-    def send_bytes(self, code, payload, content_type="application/json; charset=utf-8"):
+    def send_bytes(self, code, payload, content_type="application/json; charset=utf-8", disposition=None):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
+        if disposition:
+            self.send_header("Content-Disposition", disposition)
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
@@ -312,6 +315,20 @@ class Handler(BaseHTTPRequestHandler):
                     try: items.append(json.loads(meta.read_text(encoding="utf-8")))
                     except Exception: pass
             self.send_json(200, {"items":items})
+        elif path == "/api/export":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            model_id = safe_name(query.get("model_id", [""])[0])
+            folder = MODELS / model_id
+            if not folder.is_dir() or not (folder / "checkpoint.pt").exists():
+                self.send_json(404, {"error": "לא נמצא מודל לייצוא."})
+                return
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+                for name in ("checkpoint.pt", "model.json", "tokenizer.json", "training-history.jsonl"):
+                    file_path = folder / name
+                    if file_path.is_file():
+                        archive.write(file_path, arcname=name)
+            self.send_bytes(200, buffer.getvalue(), "application/zip", 'attachment; filename="' + model_id + '.zip"')
         elif path == "/api/training":
             self.send_json(200, dict(TRAIN_STATE))
         elif path == "/api/training-history":
