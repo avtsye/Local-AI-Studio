@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 
-def _available_memory_mb():
-    """Return available physical RAM in MB on Windows/Linux, or None."""
+def _memory_status_mb():
+    """Return (available, total) physical RAM in MB, or (None, None)."""
     if os.name == "nt":
         try:
             import ctypes
@@ -26,15 +26,16 @@ def _available_memory_mb():
             status = MemoryStatus()
             status.length = ctypes.sizeof(MemoryStatus)
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-                return round(status.avail_phys / (1024 * 1024))
+                return (round(status.avail_phys / (1024 * 1024)), round(status.total_phys / (1024 * 1024)))
         except Exception:
-            return None
+            return (None, None)
     try:
         pages = os.sysconf("SC_AVPHYS_PAGES")
+        total_pages = os.sysconf("SC_PHYS_PAGES")
         page_size = os.sysconf("SC_PAGE_SIZE")
-        return round(pages * page_size / (1024 * 1024))
+        return (round(pages * page_size / (1024 * 1024)), round(total_pages * page_size / (1024 * 1024)))
     except (AttributeError, OSError, ValueError):
-        return None
+        return (None, None)
 
 
 def collect(root, required_free_mb=1024):
@@ -42,7 +43,7 @@ def collect(root, required_free_mb=1024):
     root = Path(root).resolve()
     usage = shutil.disk_usage(root)
     free_mb = round(usage.free / (1024 * 1024))
-    available_mb = _available_memory_mb()
+    available_mb, total_memory_mb = _memory_status_mb()
     checks = {
         "python_supported": sys.version_info >= (3, 11),
         "project_directory_writable": os.access(root, os.W_OK),
@@ -55,6 +56,7 @@ def collect(root, required_free_mb=1024):
         "architecture": platform.machine(),
         "processor": platform.processor() or "unknown",
         "memory_available_mb": available_mb,
+        "memory_total_mb": total_memory_mb,
         "disk_free_mb": free_mb,
         "disk_total_mb": round(usage.total / (1024 * 1024)),
         "checks": checks,
