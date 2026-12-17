@@ -32,6 +32,7 @@
 - גילוי תיקיות מודל מקומיות תחת models/pretrained כאשר קיים config.json.
 - טעינה והרצה דרך Transformers במצב local_files_only וללא trust_remote_code.
 - Fine-tuning LoRA זמין ניסיונית דרך PEFT למודלים מקומיים שבהם מזוהות שכבות מוכרות; הוא לא נבדק עדיין על מחשב היעד.
+- מתאמי LoRA נשמרים בנפרד ב-models/adapters, ומודל הבסיס נשאר ללא שינוי.
 - ייצוא ZIP של מודלי TinyGPT כולל checkpoint, metadata, tokenizer והיסטוריית אימון.
 
 ## מגבלות חומרה
