@@ -1,67 +1,138 @@
-"""Small dependency-free byte-safe Unicode BPE tokenizer for offline experiments."""
+"""Dependency-free Unicode BPE tokenizer for offline Hebrew experiments.
+
+The JSON format remains compatible with existing TinyGPT checkpoints. Version 1
+files are still accepted and validated before use.
+"""
+from collections import Counter
 import json
-import re
 from pathlib import Path
 
+
+def validate(tokenizer):
+    """Validate the persisted tokenizer structure before encoding or decoding."""
+    if not isinstance(tokenizer, dict):
+        raise ValueError("Tokenizer must be a JSON object.")
+    vocab = tokenizer.get("vocab")
+    merges = tokenizer.get("merges")
+    if not isinstance(vocab, list) or not all(isinstance(item, str) and item for item in vocab):
+        raise ValueError("Tokenizer vocabulary is missing or invalid.")
+    if len(set(vocab)) != len(vocab):
+        raise ValueError("Tokenizer vocabulary contains duplicate entries.")
+    if not isinstance(merges, list):
+        raise ValueError("Tokenizer merges are missing or invalid.")
+    vocab_set = set(vocab)
+    for index, merge in enumerate(merges):
+        if (not isinstance(merge, list) or len(merge) != 3
+                or not all(isinstance(part, str) and part for part in merge)):
+            raise ValueError(f"Invalid tokenizer merge at index {index}.")
+        left, right, merged = merge
+        if left not in vocab_set or right not in vocab_set or merged not in vocab_set:
+            raise ValueError(f"Tokenizer merge {index} references a missing vocabulary item.")
+        if merged != left + right:
+            raise ValueError(f"Tokenizer merge {index} has inconsistent output.")
+    return True
+
+
 def train(text, vocab_size=512, progress=None):
-    # Start with Unicode characters; merge frequent adjacent pairs.
-    tokens = list(text)
-    merges = []
-    symbols = set(text)
+    """Train deterministic BPE merges using counted adjacent pairs.
+
+    Pair counting uses Counter's optimized iterator path. Replacement remains
+    left-to-right and non-overlapping, matching the original tokenizer format.
+    """
+    if not isinstance(text, str):
+        raise TypeError("Tokenizer training input must be text.")
+    if not text:
+        raise ValueError("Tokenizer training input is empty.")
     target = max(32, min(int(vocab_size), 2048))
+    tokens = list(text)
+    symbols = set(tokens)
+    merges = []
+
     while len(set(tokens)) < target:
-        counts = {}
-        for a, b in zip(tokens, tokens[1:]):
-            pair = (a, b)
-            counts[pair] = counts.get(pair, 0) + 1
+        counts = Counter(zip(tokens, tokens[1:]))
         if not counts:
             break
         pair, count = max(counts.items(), key=lambda item: (item[1], item[0]))
         if count < 2:
             break
+
         merged = pair[0] + pair[1]
         merges.append([pair[0], pair[1], merged])
         symbols.add(merged)
-        out, i = [], 0
-        while i < len(tokens):
-            if i + 1 < len(tokens) and tokens[i] == pair[0] and tokens[i+1] == pair[1]:
+
+        out = []
+        index = 0
+        length = len(tokens)
+        while index < length:
+            if (index + 1 < length and tokens[index] == pair[0]
+                    and tokens[index + 1] == pair[1]):
                 out.append(merged)
-                i += 2
+                index += 2
             else:
-                out.append(tokens[i])
-                i += 1
+                out.append(tokens[index])
+                index += 1
         tokens = out
         if progress and (len(merges) % 8 == 0):
             progress(len(merges), target)
+
+    result = {"version": 1, "vocab": sorted(symbols), "merges": merges}
+    validate(result)
     if progress:
         progress(len(merges), target)
-    vocab = sorted(symbols)
-    return {"version": 1, "vocab": vocab, "merges": merges}
+    return result
+
 
 def encode(text, tokenizer, progress=None):
+    """Encode text without losing Unicode characters."""
+    if not isinstance(text, str):
+        raise TypeError("Tokenizer input must be text.")
+    validate(tokenizer)
     tokens = list(text)
-    total = max(1, len(tokenizer["merges"]))
-    for index, (left, right, merged) in enumerate(tokenizer["merges"], 1):
-        out, i = [], 0
-        while i < len(tokens):
-            if i + 1 < len(tokens) and tokens[i] == left and tokens[i+1] == right:
+    merges = tokenizer["merges"]
+    total = len(merges)
+    for index, (left, right, merged) in enumerate(merges, 1):
+        out = []
+        position = 0
+        length = len(tokens)
+        while position < length:
+            if (position + 1 < length and tokens[position] == left
+                    and tokens[position + 1] == right):
                 out.append(merged)
-                i += 2
+                position += 2
             else:
-                out.append(tokens[i])
-                i += 1
+                out.append(tokens[position])
+                position += 1
         tokens = out
-        if progress and (index % 8 == 0 or index == total):
+        if progress and (index % 32 == 0 or index == total):
             progress(index, total)
-    ids = {token: i for i, token in enumerate(tokenizer["vocab"])}
-    return [ids.get(token, ids.get(token[0], 0)) for token in tokens]
+
+    ids = {token: index for index, token in enumerate(tokenizer["vocab"])}
+    # A character absent from the training vocabulary maps to token 0. This
+    # preserves legacy inference behavior while known training text round-trips.
+    return [ids.get(token, 0) for token in tokens]
+
 
 def decode(ids, tokenizer):
+    """Decode token IDs, rejecting invalid IDs rather than silently corrupting text."""
+    validate(tokenizer)
     vocab = tokenizer["vocab"]
-    return "".join(vocab[int(i)] for i in ids)
+    output = []
+    for value in ids:
+        index = int(value)
+        if index < 0 or index >= len(vocab):
+            raise ValueError(f"Token ID {index} is outside the vocabulary.")
+        output.append(vocab[index])
+    return "".join(output)
+
 
 def save(tokenizer, path):
-    Path(path).write_text(json.dumps(tokenizer, ensure_ascii=False, indent=2), encoding="utf-8")
+    validate(tokenizer)
+    Path(path).write_text(
+        json.dumps(tokenizer, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
 
 def load(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    tokenizer = json.loads(Path(path).read_text(encoding="utf-8"))
+    validate(tokenizer)
+    return tokenizer

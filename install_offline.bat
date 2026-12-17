@@ -37,6 +37,9 @@ if not exist ".venv\Scripts\python.exe" (
   py -3.13 -m venv --system-site-packages .venv
   if errorlevel 1 goto failed
 )
+echo Verifying SHA-256 checksums for offline_packages...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0verify_offline_packages.ps1"
+if errorlevel 1 goto failed
 echo Installing only missing or incompatible packages from offline_packages.
 echo Compatible globally installed packages will be reused.
 ".venv\Scripts\python.exe" -m pip install --no-index --find-links="%CD%\offline_packages" -r requirements-offline.txt

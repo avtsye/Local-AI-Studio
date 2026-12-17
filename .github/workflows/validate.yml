@@ -21,15 +21,43 @@ jobs:
         with:
           python-version: "3.13"
       - name: Compile Python files
-        run: python -m py_compile app/server.py app/tokenizer.py app/external_runtime.py
+        run: python -m py_compile app/server.py app/tokenizer.py app/external_runtime.py app/diagnostics.py app/dataset_tools.py app/evaluation.py app/crawler.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+      - name: Validate browser JavaScript and UI element references
+        shell: pwsh
+        run: |
+          $jsCheck = @'
+          const fs = require("fs");
+          const html = fs.readFileSync("app/index.html", "utf8");
+          const scriptStart = html.indexOf("<script>");
+          const scriptEnd = html.lastIndexOf("</script>");
+          if (scriptStart < 0 || scriptEnd < 0) throw new Error("UI script not found");
+          const script = html.slice(scriptStart + 8, scriptEnd);
+          new Function(script);
+          const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map(x => x[1]));
+          const refs = [...script.matchAll(/\$\('([^']+)'\)/g)].map(x => x[1]);
+          const missing = [...new Set(refs.filter(x => !ids.has(x)))];
+          if (missing.length) throw new Error("Missing UI IDs: " + missing.join(", "));
+          console.log("UI JavaScript syntax and " + refs.length + " static element references validated.");
+          '@
+          node -e $jsCheck
+      - name: Validate PowerShell offline setup scripts
+        shell: pwsh
+        run: |
+          foreach ($file in @("create_offline_manifest.ps1", "verify_offline_packages.ps1")) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw ($errors | Out-String) }
+          }
       - name: Verify Python 3.13 setup scripts
         shell: pwsh
         run: |
           Select-String -Path install_scratch.bat -Pattern 'py -3.13'
           Select-String -Path run.bat -Pattern 'py -3.13'
           Select-String -Path install_offline.bat -Pattern 'py -3.13'
+          Select-String -Path prepare_offline_packages.bat -Pattern 'py -3.13'
           Select-String -Path requirements-offline.txt -Pattern 'torch>=2.6'
       - name: Verify required project files
         shell: pwsh
@@ -39,7 +67,14 @@ jobs:
           if (!(Test-Path run.bat)) { throw "run.bat missing" }
           if (!(Test-Path install_scratch.bat)) { throw "install_scratch.bat missing" }
           if (!(Test-Path install_offline.bat)) { throw "install_offline.bat missing" }
+          if (!(Test-Path prepare_offline_packages.bat)) { throw "prepare_offline_packages.bat missing" }
+          if (!(Test-Path create_offline_manifest.ps1)) { throw "create_offline_manifest.ps1 missing" }
+          if (!(Test-Path verify_offline_packages.ps1)) { throw "verify_offline_packages.ps1 missing" }
           if (!(Test-Path app/index.html)) { throw "app/index.html missing" }
           if (!(Test-Path app/tokenizer.py)) { throw "app/tokenizer.py missing" }
           if (!(Test-Path app/external_runtime.py)) { throw "app/external_runtime.py missing" }
+          if (!(Test-Path app/diagnostics.py)) { throw "app/diagnostics.py missing" }
+          if (!(Test-Path app/dataset_tools.py)) { throw "app/dataset_tools.py missing" }
+          if (!(Test-Path app/evaluation.py)) { throw "app/evaluation.py missing" }
+          if (!(Test-Path app/crawler.py)) { throw "app/crawler.py missing" }
           if (!(Test-Path PROJECT_PLAN_HE.md)) { throw "PROJECT_PLAN_HE.md missing" }
