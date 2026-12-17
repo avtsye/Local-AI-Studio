@@ -8,7 +8,7 @@
 - ממשק ניהול ופעולות נתונים משתמשים בספריית Python הסטנדרטית.
 - אימון Scratch דורש PyTorch. הרצת מודלים חיצוניים דורשת גם Transformers ו-Accelerate תואמים.
 
-להתקנת סביבת האימון וההרצה ללא אינטרנט: יש להניח מראש את קובצי ה-wheel המתאימים ל-Windows, Python 3.11 x64 ואת כל התלויות בתיקייה offline_packages, ואז להפעיל install_offline.bat. ההתקנה משתמשת ב-requirements-offline.txt וב-pip --no-index ואינה פונה לרשת.
+לצורך אימון Scratch נדרש PyTorch בלבד. להרצת מודלי Transformers נדרשות גם Transformers ו-Accelerate; לאימון LoRA נדרשת בנוסף PEFT. מומלץ להשתמש ב-Python 3.11 x64 כדי להתאים לחבילות Windows הנפוצות. להתקנה ללא אינטרנט יש להעתיק את כל קובצי ה-wheel התואמים, כולל התלויות שלהם, לתיקייה offline_packages ולהפעיל install_offline.bat. הקבצים אינם מצורפים למאגר. לאחר הפעלה, כרטיס "סביבת אימון" מציג אילו יכולות מוכנות.
 
 ## הפעלה
 1. שכפל או הורד את המאגר למחשב.
@@ -38,7 +38,7 @@
 ## מיקום שמירת התוצרים
 - מודלי Scratch: `models/<model_id>/` (checkpoint, model.json, tokenizer.json והיסטוריית האימון).
 - מודלי בסיס חיצוניים: `models/pretrained/<model_name>/` – יש להעתיק לשם תיקייה מלאה של מודל Transformers.
-- מתאמי LoRA: `models/adapters/<adapter_name>/`.
+- מתאמי LoRA: `models/adapters/<adapter_name>/`; היסטוריית האימון נשמרת בקובץ סמוך בשם `<adapter_name>.training-history.jsonl`.
 - שיחות: `chats/<model_id>.jsonl`.
 - קובצי המודלים, הנתונים והשיחות מוחרגים מ-Git. ניתן לייצא מודל Scratch כחבילת ZIP דרך רשימת המודלים.
 
