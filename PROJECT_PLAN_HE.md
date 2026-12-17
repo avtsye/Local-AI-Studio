@@ -5,7 +5,7 @@
 - ייבוא TXT/CSV/JSONL והדבקת טקסט.
 - Tokenizer BPE בסיסי בעברית משולב באימון Scratch, כולל שמירת אוצר המילים וה-merges.
 - הכנת corpus: איחוד פסקאות, נרמול רווחים והסרת כפילויות מדויקות.
-- אימון Scratch אמיתי של Transformer אוטורגרסיבי זעיר ברמת תווים, באמצעות PyTorch.
+- אימון Scratch אמיתי של Transformer אוטורגרסיבי זעיר עם tokenizer BPE בסיסי, באמצעות PyTorch.
 - שמירת checkpoint תקופתית, כולל מצב optimizer ומספר צעדים מצטבר.
 - חידוש אימון עם שחזור מצב optimizer.
 - train/validation loss במהלך האימון.
