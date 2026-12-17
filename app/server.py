@@ -60,7 +60,7 @@ def extract_text(raw, fmt):
                             if isinstance(content, str) and content.strip():
                                 turns.append(f"{role}: {content.strip()}")
                     if turns:
-                        out.append("\\n".join(turns))
+                        out.append("\n".join(turns))
                         continue
                 value = item.get("text", item.get("content", item.get("prompt", "")))
                 if not value:
