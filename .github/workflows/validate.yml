@@ -30,11 +30,13 @@ jobs:
           $jsCheck = @'
           const fs = require("fs");
           const html = fs.readFileSync("app/index.html", "utf8");
-          const match = html.match(/<script>([\\s\\S]*?)<\\/script>/);
-          if (!match) throw new Error("UI script not found");
-          new Function(match[1]);
+          const scriptStart = html.indexOf("<script>");
+          const scriptEnd = html.lastIndexOf("</script>");
+          if (scriptStart < 0 || scriptEnd < 0) throw new Error("UI script not found");
+          const script = html.slice(scriptStart + 8, scriptEnd);
+          new Function(script);
           const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map(x => x[1]));
-          const refs = [...match[1].matchAll(/\\$\\(['"]([^'"]+)['"]\\)/g)].map(x => x[1]);
+          const refs = [...script.matchAll(/\$\('([^']+)'\)/g)].map(x => x[1]);
           const missing = [...new Set(refs.filter(x => !ids.has(x)))];
           if (missing.length) throw new Error("Missing UI IDs: " + missing.join(", "));
           console.log("UI JavaScript syntax and " + refs.length + " static element references validated.");
