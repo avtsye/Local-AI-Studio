@@ -1,6 +1,7 @@
 """Offline-only Hugging Face Transformers runtime for local causal language models."""
 from pathlib import Path
 import threading
+import json
 
 ROOT = Path(__file__).resolve().parent.parent
 PRETRAINED = ROOT / "models" / "pretrained"
@@ -520,7 +521,7 @@ def train_lora_sft(model_id, dataset_paths, adapter_name, steps=100, sequence_le
     model.save_pretrained(str(temp_target))
     tokenizer.save_pretrained(str(temp_target))
     validation_perplexity = math.exp(min(validation_loss, 20)) if validation_loss is not None else None
-    metadata = {"base_model_name_or_path": str(base), "training_steps": completed, "objective": "assistant_tokens_only", "conversations": len(records), "train_conversations": len(train_conversations), "validation_conversations": len(val_conversations), "split_strategy": split_strategy, "dataset_errors": len(dataset_errors), "train_windows": len(train_windows), "validation_windows": len(val_windows), "validation_loss": round(validation_loss, 6) if validation_loss is not None else None, "perplexity": round(validation_perplexity, 6) if validation_perplexity is not None else None, "target_modules": targets, "sequence_length": seq, "rank": rank}
+    metadata = {"base_model_name_or_path": str(base), "version": 1, "training_steps": completed, "final_loss": round(last_loss, 6) if last_loss is not None else None, "objective": "assistant_tokens_only", "conversations": len(records), "train_conversations": len(train_conversations), "validation_conversations": len(val_conversations), "split_strategy": split_strategy, "dataset_errors": len(dataset_errors), "train_windows": len(train_windows), "validation_windows": len(val_windows), "validation_loss": round(validation_loss, 6) if validation_loss is not None else None, "perplexity": round(validation_perplexity, 6) if validation_perplexity is not None else None, "target_modules": targets, "sequence_length": seq, "rank": rank}
     (temp_target / "local-ai-studio-training.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
     _write_adapter_manifest(temp_target)
     temp_target.replace(target)
