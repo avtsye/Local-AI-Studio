@@ -79,9 +79,9 @@ def atomic_torch_save(torch, payload, target):
     temporary = target.with_name(target.name + ".saving")
     try:
         torch.save(payload, temporary)
-        # Verify that the serialized checkpoint can be reopened before replacing
-        # the last known-good checkpoint.
-        torch.load(temporary, map_location="cpu", weights_only=False)
+        # Replacing within the same directory is atomic on supported local filesystems.
+        # Avoid re-loading the checkpoint here: duplicating a model in RAM is unsafe
+        # on the target 8GB machine.
         temporary.replace(target)
     finally:
         if temporary.exists():
