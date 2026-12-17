@@ -442,7 +442,13 @@ def load_sft_records(dataset_paths):
             try:
                 item = json.loads(line)
                 normalized = parse_conversation_record(item, line_no)
-                source = str(item.get("source_url") or item.get("source_id") or path.name)
+                source_value = item.get("source_id") or item.get("source_url") or path.name
+                source = str(source_value)
+                if item.get("source_url") and not item.get("source_id"):
+                    from urllib.parse import urlsplit
+                    parsed_source = urlsplit(source)
+                    if parsed_source.scheme and parsed_source.netloc:
+                        source = parsed_source.scheme + "://" + parsed_source.netloc
                 records.append({"messages": normalized["messages"], "source": source})
             except (json.JSONDecodeError, ValueError) as exc:
                 errors.append({"file": path.name, "line": line_no, "error": str(exc)})
