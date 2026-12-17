@@ -23,4 +23,6 @@ Local-first Hebrew language-model experimentation on Windows. The application ru
 ## Honest limitations
 This is an experimental tiny model, not a capable general-purpose assistant. A sudden shutdown may lose up to 49 steps since the last periodic checkpoint. External local Transformers inference is supported when dependencies are installed and the model folder is copied to models/pretrained. Experimental LoRA/PEFT fine-tuning is available for local Transformers models with recognized linear projection names. It is not yet validated across architectures and does not support crash-resume. Chat histories are stored locally in chats/ and excluded from Git. TinyGPT uses a basic BPE tokenizer and can be exported as ZIP; this custom architecture is not directly GGUF-compatible. Hardware with 8GB RAM and an integrated GPU is suitable only for small experiments.
 
+Native model checkpoints are stored in `models/<model_id>/`, pretrained local models in `models/pretrained/<model_name>/`, LoRA adapters in `models/adapters/<adapter_name>/`, and chat history in `chats/<model_id>.jsonl`. These local artifacts are excluded from Git.
+
 See README_HE.md and PROJECT_PLAN_HE.md.
