@@ -8,6 +8,45 @@ ADAPTERS = ROOT / "models" / "adapters"
 CACHE = {}
 LOCK = threading.Lock()
 
+
+def _write_adapter_manifest(folder):
+    import hashlib
+    import json
+    folder = Path(folder)
+    files = {}
+    for path in sorted(folder.iterdir()):
+        if path.is_file() and path.name != "manifest.json":
+            digest = hashlib.sha256()
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            files[path.name] = {"sha256": digest.hexdigest(), "bytes": path.stat().st_size}
+    (folder / "manifest.json").write_text(
+        json.dumps({"schema_version": 1, "files": files}, ensure_ascii=False, indent=2),
+        encoding="utf-8"
+    )
+
+
+def _verify_adapter_manifest(folder):
+    import hashlib
+    import json
+    folder = Path(folder)
+    manifest_path = folder / "manifest.json"
+    if not manifest_path.is_file():
+        return False
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for name, expected in manifest.get("files", {}).items():
+        candidate = (folder / name).resolve()
+        if candidate.parent != folder.resolve() or not candidate.is_file():
+            raise RuntimeError("קובץ חסר במניפסט של מתאם LoRA.")
+        digest = hashlib.sha256()
+        with candidate.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != expected.get("sha256") or candidate.stat().st_size != expected.get("bytes"):
+            raise RuntimeError(f"אימות שלמות מתאם LoRA נכשל בקובץ {name}.")
+    return True
+
 def dependencies():
     result = {"torch": None, "transformers": None, "accelerate": None, "peft": None}
     errors = {}
@@ -41,7 +80,24 @@ def list_models():
     ADAPTERS.mkdir(parents=True, exist_ok=True)
     for folder in sorted(ADAPTERS.iterdir()):
         if folder.is_dir() and (folder / "adapter_config.json").is_file():
-            items.append({"model_id": "adapter-" + folder.name, "base_model": "LoRA adapter", "architecture": "Transformers-LoRA", "language": "unknown", "training_steps": 0, "final_loss": None, "config": {}})
+            metadata = {}
+            metadata_path = folder / "local-ai-studio-training.json"
+            if metadata_path.is_file():
+                try:
+                    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                except Exception:
+                    metadata = {}
+            items.append({
+                "model_id": "adapter-" + folder.name,
+                "base_model": Path(metadata.get("base_model_name_or_path", "LoRA adapter")).name,
+                "architecture": "Transformers-LoRA", "language": "unknown",
+                "training_steps": metadata.get("training_steps", 0),
+                "final_loss": metadata.get("final_loss"),
+                "validation_loss": metadata.get("validation_loss"),
+                "perplexity": metadata.get("perplexity"),
+                "version": metadata.get("version", 1),
+                "config": metadata,
+            })
     return items
 
 def _folder(model_id):
@@ -58,6 +114,7 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
         folder = (ADAPTERS / adapter_name).resolve()
         if folder.parent != ADAPTERS.resolve() or not (folder / "adapter_config.json").is_file():
             raise RuntimeError("מתאם LoRA לא נמצא או אינו תקין.")
+        _verify_adapter_manifest(folder)
         import json
         adapter_info = json.loads((folder / "adapter_config.json").read_text(encoding="utf-8"))
         base_folder = Path(adapter_info.get("base_model_name_or_path", "")).resolve()
@@ -271,6 +328,7 @@ def train_lora(model_id, corpus_path, adapter_name, steps=100, sequence_length=9
     (temp_target / "local-ai-studio-training.json").write_text(
         __import__("json").dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    _write_adapter_manifest(temp_target)
     temp_target.replace(target)
     return {
         "model_id": "adapter-" + target.name, "steps": completed,
@@ -464,5 +522,6 @@ def train_lora_sft(model_id, dataset_paths, adapter_name, steps=100, sequence_le
     validation_perplexity = math.exp(min(validation_loss, 20)) if validation_loss is not None else None
     metadata = {"base_model_name_or_path": str(base), "training_steps": completed, "objective": "assistant_tokens_only", "conversations": len(records), "train_conversations": len(train_conversations), "validation_conversations": len(val_conversations), "split_strategy": split_strategy, "dataset_errors": len(dataset_errors), "train_windows": len(train_windows), "validation_windows": len(val_windows), "validation_loss": round(validation_loss, 6) if validation_loss is not None else None, "perplexity": round(validation_perplexity, 6) if validation_perplexity is not None else None, "target_modules": targets, "sequence_length": seq, "rank": rank}
     (temp_target / "local-ai-studio-training.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_adapter_manifest(temp_target)
     temp_target.replace(target)
     return {"model_id": "adapter-" + target.name, "steps": completed, "final_loss": round(last_loss, 6), "validation_loss": metadata["validation_loss"], "perplexity": round(validation_perplexity, 6) if validation_perplexity is not None else None, "validation_available": bool(val_windows), "base_model": base.name, "objective": "assistant_tokens_only", "conversations": len(records), "split_strategy": split_strategy, "dataset_errors": len(dataset_errors)}
