@@ -8,7 +8,7 @@
 - ממשק ניהול ופעולות נתונים משתמשים בספריית Python הסטנדרטית.
 - אימון Scratch דורש PyTorch. הרצת מודלים חיצוניים דורשת גם Transformers ו-Accelerate תואמים.
 
-להתקנת סביבת האימון וההרצה ללא אינטרנט: יש להניח מראש את קובצי ה-wheel המתאימים ל-Windows, Python 3.11 x64 ואת כל התלויות בתיקייה offline_packages, ואז להפעיל install_offline.bat. ההתקנה משתמשת ב-requirements-offline.txt וב-pip --no-index. הסקריפט משתמש ב-pip --no-index ואינו פונה לרשת.
+להתקנת סביבת האימון וההרצה ללא אינטרנט: יש להניח מראש את קובצי ה-wheel המתאימים ל-Windows, Python 3.11 x64 ואת כל התלויות בתיקייה offline_packages, ואז להפעיל install_offline.bat. ההתקנה משתמשת ב-requirements-offline.txt וב-pip --no-index ואינה פונה לרשת.
 
 ## הפעלה
 1. שכפל או הורד את המאגר למחשב.
