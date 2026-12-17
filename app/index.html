@@ -70,7 +70,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 </section>
 <section class="grid">
 <div class="card">
-<h2>5. התקדמות אימון</h2><div id="trainStatus" class="muted">לא מתבצע אימון.</div><div class="progress"><div class="bar" id="progress"></div></div><div id="loss" class="muted"></div><button class="secondary" id="refreshBtn">רענון מצב</button><button class="secondary" id="stopBtn">עצירת אימון ושמירת checkpoint</button>
+<h2>5. התקדמות אימון</h2><div id="trainStatus" class="muted">לא מתבצע אימון.</div><div class="progress"><div class="bar" id="progress"></div></div><div id="loss" class="muted"></div><div id="history" class="muted" style="margin-top:8px;max-height:150px;overflow:auto"></div><button class="secondary" id="refreshBtn">רענון מצב</button><button class="secondary" id="stopBtn">עצירת אימון ושמירת checkpoint</button>
 </div>
 <div class="card">
 <h2>6. מודלים שנוצרו</h2><div id="modelList" class="muted">טוען…</div>
@@ -104,7 +104,7 @@ async function refresh(){
  const m=await api('/api/models');['resumeModel','chatModel'].forEach(id=>{const sel=$(id),old=sel.value;sel.replaceChildren(new Option('בחר מודל',''));m.items.forEach(x=>sel.add(new Option(x.model_id+' · '+x.training_steps+' צעדים',x.model_id)));if([...sel.options].some(o=>o.value===old))sel.value=old});
  $('modelList').replaceChildren();if(!m.items.length)$('modelList').textContent='עדיין לא נוצרו מודלים.';
  m.items.forEach(x=>{const div=document.createElement('div');div.className='row';const a=document.createElement('span');a.textContent=x.model_id;const b=document.createElement('span');b.textContent='loss '+Number(x.final_loss).toFixed(3);div.append(a,b);$('modelList').append(div)});
- const t=await api('/api/training');$('trainStatus').textContent=t.message;$('progress').style.width=(t.max_steps?Math.min(100,100*t.step/t.max_steps):0)+'%';$('loss').textContent=(t.loss===null?'':'Train loss: '+t.loss)+(t.validation_loss===null?'':' · Validation loss: '+t.validation_loss);$('stopBtn').disabled=!t.running;
+ const t=await api('/api/training');$('trainStatus').textContent=t.message;$('progress').style.width=(t.max_steps?Math.min(100,100*t.step/t.max_steps):0)+'%';$('loss').textContent=(t.loss===null?'':'Train loss: '+t.loss)+(t.validation_loss===null?'':' · Validation loss: '+t.validation_loss);$('stopBtn').disabled=!t.running;if(t.model_id){const h=await api('/api/training-history?model_id='+encodeURIComponent(t.model_id));$('history').textContent=h.items.slice(-8).map(x=>'צעד '+x.step+': train '+x.train_loss+' / validation '+x.validation_loss).join(' | ')}else{$('history').textContent='';}
  }catch(e){$('state').textContent='שגיאת מערכת';$('sysinfo').textContent=e.message}
 }
 $('importBtn').onclick=async()=>{const f=$('file').files[0];if(!f){$('importMsg').textContent='בחר קובץ תחילה.';return}if(f.size>12*1024*1024){$('importMsg').textContent='הקובץ גדול מ-12MB.';return}
