@@ -13,9 +13,9 @@ if errorlevel 1 (
   exit /b 1
 )
 echo Installing only from offline_packages. No internet access will be used.
-py -3 -m pip install --no-index --find-links="%CD%\offline_packages" torch
+py -3 -m pip install --no-index --find-links="%CD%\offline_packages" -r requirements-offline.txt
 if errorlevel 1 (
-  echo Installation failed. Check matching PyTorch and dependency wheel files.
+  echo Installation failed. Check matching Windows Python 3.11 x64 wheel files for every package in requirements-offline.txt.
   pause
   exit /b 1
 )
