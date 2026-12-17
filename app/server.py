@@ -26,7 +26,7 @@ STOP_EVENT = threading.Event()
 TRAIN_STATE = {"running": False, "status": "idle", "message": "טרם הופעל אימון", "step": 0, "max_steps": 0, "loss": None, "validation_loss": None, "perplexity": None, "model_id": None}
 MODEL_CACHE = {}
 EVALUATION_LOCK = threading.Lock()
-EVALUATION_STATE = {"running": False, "status": "idle", "message": "טרם הופעלה בדיקה", "report": None, "error": None}
+EVALUATION_STATE = {"running": False, "status": "idle", "message": "טרם הופעלה בדיקה", "report": None, "error": None, "model_id": None}
 CRAWL_LOCK = threading.Lock()
 CRAWL_STATE = {"running": False, "status": "idle", "message": "טרם הופעלה סריקה", "pages": 0, "max_pages": 0, "dataset": None, "error": None}
 
@@ -460,7 +460,7 @@ def crawl_worker(config):
             })
     except Exception as exc:
         with CRAWL_LOCK:
-            CRAWL_STATE.update({"running": False, "status": "error", "message": str(exc), "error": str(exc)})
+            CRAWL_STATE.update({"running": False, "status": "error", "message": str(exc), "error": str(exc), "model_id": None})
 
 
 def evaluation_worker(config):
@@ -483,7 +483,7 @@ def evaluation_worker(config):
             EVALUATION_STATE.update({
                 "running": False, "status": "completed",
                 "message": f"הבדיקה הסתיימה: {report['summary']['examples']} דוגמאות.",
-                "report": filename, "summary": report["summary"], "error": None,
+                "report": filename, "summary": report["summary"], "error": None, "model_id": None,
             })
     except Exception as exc:
         with EVALUATION_LOCK:
@@ -796,6 +796,8 @@ class Handler(BaseHTTPRequestHandler):
                 model_id = str(body.get("model_id", "")).strip()
                 if TRAIN_STATE.get("running") and TRAIN_STATE.get("model_id") == model_id:
                     raise ValueError("אי אפשר למחוק מודל בזמן שהוא נמצא באימון.")
+                if EVALUATION_STATE.get("running") and EVALUATION_STATE.get("model_id") == model_id:
+                    raise ValueError("אי אפשר למחוק מודל בזמן שהוא נבדק במעבדת ההערכה.")
                 if model_id.startswith("external-"):
                     external_runtime.unregister_model(model_id)
                 elif model_id.startswith("adapter-"):
@@ -870,7 +872,7 @@ class Handler(BaseHTTPRequestHandler):
                 records, errors = evaluation.load_evaluation_records(source, limit=30)
                 with EVALUATION_LOCK:
                     if EVALUATION_STATE["running"]: raise ValueError("כבר מתבצעת בדיקה.")
-                    EVALUATION_STATE.update({"running": True, "status": "running", "message": "בדיקת המודל התחילה…", "report": None, "error": None})
+                    EVALUATION_STATE.update({"running": True, "status": "running", "message": "בדיקת המודל התחילה…", "report": None, "error": None, "model_id": model_id})
                 config = {"model_id": model_id, "records": records, "dataset_errors": errors, "max_tokens": min(max(int(body.get("max_tokens", 96)), 16), 256), "temperature": min(max(float(body.get("temperature", 0.2)), 0.1), 2.0), "top_p": min(max(float(body.get("top_p", 0.9)), 0.05), 1.0)}
                 threading.Thread(target=evaluation_worker, args=(config,), daemon=True).start()
                 self.send_json(202, {"started": True, "records": len(records), "invalid_rows": len(errors)})
@@ -899,8 +901,8 @@ class Handler(BaseHTTPRequestHandler):
                 if history_file.exists(): history_file.unlink()
                 self.send_json(200, {"success": True, "message": "השיחה נמחקה."})
             elif path == "/api/chat-stream":
-                if TRAIN_STATE.get("running"):
-                    raise ValueError("מומלץ להמתין לסיום האימון לפני פתיחת שיחה, כדי למנוע מחסור בזיכרון.")
+                if TRAIN_STATE.get("running") or EVALUATION_STATE.get("running"):
+                    raise ValueError("יש להמתין לסיום האימון או בדיקת המודל לפני פתיחת שיחה, כדי למנוע מחסור בזיכרון.")
                 model_id = str(body.get("model_id", "")).strip()
                 prompt = str(body.get("message", "")).strip()
                 conversation_id = str(body.get("conversation_id", "default"))
@@ -968,8 +970,8 @@ class Handler(BaseHTTPRequestHandler):
                         raise
                 self.close_connection = True
             elif path == "/api/chat":
-                if TRAIN_STATE.get("running"):
-                    raise ValueError("מומלץ להמתין לסיום האימון לפני פתיחת שיחה, כדי למנוע מחסור בזיכרון.")
+                if TRAIN_STATE.get("running") or EVALUATION_STATE.get("running"):
+                    raise ValueError("יש להמתין לסיום האימון או בדיקת המודל לפני פתיחת שיחה, כדי למנוע מחסור בזיכרון.")
                 model_id = str(body.get("model_id", ""))
                 prompt = str(body.get("message", "")).strip()
                 if not prompt: raise ValueError("יש לכתוב הודעה.")
