@@ -6,6 +6,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "app"))
 import tokenizer as bpe
+import external_runtime
+import tempfile
+import json
 spec = importlib.util.spec_from_file_location("local_ai_server", ROOT / "app" / "server.py")
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
@@ -39,6 +42,20 @@ class CoreTests(unittest.TestCase):
             self.assertIn(left, vocab)
             self.assertIn(right, vocab)
             self.assertIn(merged, vocab)
+
+    def test_external_model_discovery_is_local_and_requires_config(self):
+        original = external_runtime.PRETRAINED
+        with tempfile.TemporaryDirectory() as temp:
+            external_runtime.PRETRAINED = Path(temp)
+            valid = Path(temp) / "tiny-local"
+            valid.mkdir()
+            (valid / "config.json").write_text(json.dumps({"model_type": "gpt2"}), encoding="utf-8")
+            (Path(temp) / "not-a-model").mkdir()
+            try:
+                found = external_runtime.list_models()
+                self.assertEqual([item["model_id"] for item in found], ["external-tiny-local"])
+            finally:
+                external_runtime.PRETRAINED = original
 
 if __name__ == "__main__":
     unittest.main()
