@@ -19,5 +19,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo PyTorch installation completed.
+echo Offline training and Transformers runtime installation completed.
 pause
