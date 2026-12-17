@@ -20,7 +20,7 @@ Local-first Hebrew language-model experimentation for Windows. The browser UI an
 - Run install_scratch.bat once while connected to the internet. It creates .venv with --system-site-packages and installs CPU-only PyTorch only when a compatible installation is missing.
 - Then run run.bat and open http://127.0.0.1:8765.
 - Scratch training requires PyTorch. Local Transformers inference additionally requires Transformers and Accelerate; LoRA/SFT additionally requires PEFT.
-- For offline installation, prepare Python 3.13 x64-compatible wheels for all missing packages and dependencies in offline_packages, then run install_offline.bat. Wheels are not bundled in this repository.
+- To prepare the wheelhouse on an online Windows/Python 3.13 x64 computer, run prepare_offline_packages.bat. Copy the full offline_packages folder with the project to the offline computer, then run install_offline.bat. Wheels are not bundled in this repository.
 
 ## Data formats
 - Training text: TXT, CSV, or JSONL.
