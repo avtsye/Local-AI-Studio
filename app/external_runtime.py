@@ -4,6 +4,7 @@ import threading
 
 ROOT = Path(__file__).resolve().parent.parent
 PRETRAINED = ROOT / "models" / "pretrained"
+ADAPTERS = ROOT / "models" / "adapters"
 CACHE = {}
 LOCK = threading.Lock()
 
@@ -30,6 +31,10 @@ def list_models():
                 "final_loss": None,
                 "config": {}
             })
+    ADAPTERS.mkdir(parents=True, exist_ok=True)
+    for folder in sorted(ADAPTERS.iterdir()):
+        if folder.is_dir() and (folder / "adapter_config.json").is_file():
+            items.append({"model_id": "adapter-" + folder.name, "base_model": "LoRA adapter", "architecture": "Transformers-LoRA", "language": "unknown", "training_steps": 0, "final_loss": None, "config": {}})
     return items
 
 def _folder(model_id):
@@ -40,7 +45,20 @@ def _folder(model_id):
     return folder
 
 def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
-    folder = _folder(model_id)
+    adapter_mode = str(model_id).startswith("adapter-")
+    if adapter_mode:
+        adapter_name = str(model_id).removeprefix("adapter-")
+        folder = (ADAPTERS / adapter_name).resolve()
+        if folder.parent != ADAPTERS.resolve() or not (folder / "adapter_config.json").is_file():
+            raise RuntimeError("מתאם LoRA לא נמצא או אינו תקין.")
+        import json
+        adapter_info = json.loads((folder / "adapter_config.json").read_text(encoding="utf-8"))
+        base_folder = Path(adapter_info.get("base_model_name_or_path", "")).resolve()
+        if base_folder.parent != PRETRAINED.resolve() or not (base_folder / "config.json").is_file():
+            raise RuntimeError("מודל הבסיס של מתאם LoRA אינו נמצא בתיקיית models/pretrained.")
+    else:
+        folder = _folder(model_id)
+        base_folder = folder
     key = str(folder)
     with LOCK:
         cached = CACHE.get(key)
@@ -51,11 +69,14 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
         except Exception as exc:
             raise RuntimeError("להפעלת מודל Transformers נדרשות חבילות torch ו-transformers תואמות שהותקנו מראש: " + str(exc))
         try:
-            tokenizer = AutoTokenizer.from_pretrained(str(folder), local_files_only=True, trust_remote_code=False)
+            tokenizer = AutoTokenizer.from_pretrained(str(base_folder), local_files_only=True, trust_remote_code=False)
             model = AutoModelForCausalLM.from_pretrained(
-                str(folder), local_files_only=True, trust_remote_code=False,
+                str(base_folder), local_files_only=True, trust_remote_code=False,
                 low_cpu_mem_usage=True, torch_dtype=torch.float32
             )
+            if adapter_mode:
+                from peft import PeftModel
+                model = PeftModel.from_pretrained(model, str(folder), local_files_only=True)
             model.to("cpu")
             model.eval()
         except Exception as exc:
