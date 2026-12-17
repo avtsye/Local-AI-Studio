@@ -65,7 +65,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <label for="resumeModel">מודל להמשך אימון</label><select id="resumeModel"><option value="">בחר מודל</option></select>
 <label for="ftSteps">צעדי אימון נוספים</label><input id="ftSteps" type="number" min="10" max="2000" value="100">
 <button id="ftBtn" class="secondary">המשך אימון מהמודל</button>
-<div class="notice" style="margin-top:12px">Fine-tuning כללי למודלים חיצוניים (למשל מודלים בפורמטים אחרים) דורש מתאם ייעודי לכל ארכיטקטורה. הוא לא מסומן כאן כנתמך.</div>
+<div class="notice" style="margin-top:12px">מודלים חיצוניים בפורמט Hugging Face Transformers ניתנים לגילוי ולהרצה מקומית: העתק תיקיית מודל שלמה אל models/pretrained/שם-המודל. נדרשות חבילות Transformers תואמות שהותקנו מראש. Fine-tuning/LoRA של מודלים חיצוניים עדיין אינו זמין בממשק.</div>
 </div>
 </section>
 <section class="grid">
@@ -87,7 +87,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <h2>הערות חשובות ומגבלות</h2><div class="notice">במחשב היעד שלך (i3-1215U, ‏8GB RAM וגרפיקה משולבת) יש להתחיל בניסויים קטנים. אימון Scratch כאן הוא Transformer ניסיוני עם tokenizer תת־מילתי BPE, לא מודל שיחה מתקדם. לא כל מודל חיצוני ניתן לטעינה או לייצוא כ-GGUF; נדרש מתאם תואם לארכיטקטורה.</div>
 <p class="muted">כל הקבצים נשמרים בתיקיית הפרויקט. השרת מקשיב ל-127.0.0.1 בלבד. לא מתבצעות פניות לרשת. אין להעלות למאגר GitHub מסמכים פרטיים או נתוני אימון אישיים.</p>
 </section>
-<footer>Local AI Studio 0.4.0 · ממשק מקומי · אימון דורש התקנת PyTorch תואם במצב לא מקוון.</footer>
+<footer>Local AI Studio 0.5.0 · ממשק מקומי · אימון דורש התקנת PyTorch תואם במצב לא מקוון.</footer>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -101,9 +101,9 @@ async function refresh(){
  const d=await api('/api/datasets');$('datasetList').replaceChildren();
  if(!d.items.length)$('datasetList').textContent='לא נוספו מסמכים.';
  d.items.forEach(x=>{const div=document.createElement('div');div.className='row';const a=document.createElement('span');a.textContent=x.name;const b=document.createElement('span');b.textContent=x.characters.toLocaleString('he-IL')+' תווים';div.append(a,b);$('datasetList').append(div)});
- const m=await api('/api/models');['resumeModel','chatModel'].forEach(id=>{const sel=$(id),old=sel.value;sel.replaceChildren(new Option('בחר מודל',''));m.items.forEach(x=>sel.add(new Option(x.model_id+' · '+x.training_steps+' צעדים',x.model_id)));if([...sel.options].some(o=>o.value===old))sel.value=old});
+ const m=await api('/api/models');['resumeModel','chatModel'].forEach(id=>{const sel=$(id),old=sel.value;sel.replaceChildren(new Option('בחר מודל',''));(id==='resumeModel'?m.items.filter(x=>!String(x.model_id).startsWith('external-')):m.items).forEach(x=>sel.add(new Option(x.model_id+' · '+(x.training_steps||0)+' צעדים',x.model_id)));if([...sel.options].some(o=>o.value===old))sel.value=old});
  $('modelList').replaceChildren();if(!m.items.length)$('modelList').textContent='עדיין לא נוצרו מודלים.';
- m.items.forEach(x=>{const div=document.createElement('div');div.className='row';const a=document.createElement('span');a.textContent=x.model_id+' · '+(x.architecture||'מודל');const b=document.createElement('span');b.textContent='loss '+Number(x.final_loss).toFixed(3);const link=document.createElement('a');link.href='/api/export?model_id='+encodeURIComponent(x.model_id);link.textContent='ייצוא ZIP';link.style.marginInlineStart='10px';link.style.fontSize='13px';div.append(a,b,link);$('modelList').append(div)});
+ m.items.forEach(x=>{const div=document.createElement('div');div.className='row';const a=document.createElement('span');a.textContent=x.model_id+' · '+(x.architecture||'מודל');const b=document.createElement('span');b.textContent='loss '+Number(x.final_loss).toFixed(3);if(!String(x.model_id).startsWith('external-')){const link=document.createElement('a');link.href='/api/export?model_id='+encodeURIComponent(x.model_id);link.textContent='ייצוא ZIP';link.style.marginInlineStart='10px';link.style.fontSize='13px';div.append(a,b,link)}else{const ext=document.createElement('span');ext.textContent='מודל חיצוני מקומי';ext.style.marginInlineStart='10px';div.append(a,b,ext)}$('modelList').append(div)});
  const t=await api('/api/training');$('trainStatus').textContent=t.message;$('progress').style.width=(t.max_steps?Math.min(100,100*t.step/t.max_steps):0)+'%';$('loss').textContent=(t.loss===null?'':'Train loss: '+t.loss)+(t.validation_loss===null?'':' · Validation loss: '+t.validation_loss);$('stopBtn').disabled=!t.running;if(t.model_id){const h=await api('/api/training-history?model_id='+encodeURIComponent(t.model_id));$('history').textContent=h.items.slice(-8).map(x=>'צעד '+x.step+': train '+x.train_loss+' / validation '+x.validation_loss).join(' | ')}else{$('history').textContent='';}
  }catch(e){$('state').textContent='שגיאת מערכת';$('sysinfo').textContent=e.message}
 }
