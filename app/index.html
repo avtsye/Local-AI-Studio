@@ -51,7 +51,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 </section>
 <section class="grid">
 <div class="card">
-<h2>3. אימון Scratch</h2><p class="muted">אימון Transformer זעיר חדש ממשקולות אקראיות, ברמת תווים. מיועד לניסוי טכני בלבד.</p>
+<h2>3. אימון Scratch</h2><p class="muted">אימון Transformer זעיר חדש ממשקולות אקראיות, באמצעות tokenizer עברי מסוג BPE. מיועד לניסוי טכני בלבד.</p>
 <label for="modelName">שם המודל</label><input id="modelName" value="hebrew-scratch">
 <label for="steps">מספר צעדי אימון (10–2000)</label><input id="steps" type="number" min="10" max="2000" value="100">
 <label for="batch">גודל אצווה (1–16)</label><input id="batch" type="number" min="1" max="16" value="4">
@@ -61,7 +61,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <button id="trainBtn">התחלת אימון Scratch</button>
 </div>
 <div class="card">
-<h2>4. המשך אימון (Fine-tuning)</h2><p class="muted">בגרסה זו ניתן להמשיך לאמן checkpoint שנוצר במערכת, עם אותו אוצר תווים ואותה ארכיטקטורה. טעינת מודלים חיצוניים עדיין אינה נתמכת.</p>
+<h2>4. המשך אימון (Fine-tuning)</h2><p class="muted">בגרסה זו ניתן להמשיך לאמן checkpoint שנוצר במערכת, עם אותו tokenizer ואותה ארכיטקטורה. טעינת מודלים חיצוניים עדיין אינה נתמכת.</p>
 <label for="resumeModel">מודל להמשך אימון</label><select id="resumeModel"><option value="">בחר מודל</option></select>
 <label for="ftSteps">צעדי אימון נוספים</label><input id="ftSteps" type="number" min="10" max="2000" value="100">
 <button id="ftBtn" class="secondary">המשך אימון מהמודל</button>
@@ -84,10 +84,10 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <button id="sendBtn">שליחת הודעה למודל</button><p id="chatNotice" class="muted"></p>
 </section>
 <section class="card">
-<h2>הערות חשובות ומגבלות</h2><div class="notice">במחשב היעד שלך (i3-1215U, ‏8GB RAM וגרפיקה משולבת) יש להתחיל בניסויים קטנים. אימון Scratch כאן הוא Transformer ניסיוני ברמת תווים, לא מודל שיחה מתקדם. לא כל מודל חיצוני ניתן לטעינה או לייצוא כ-GGUF; נדרש מתאם תואם לארכיטקטורה.</div>
+<h2>הערות חשובות ומגבלות</h2><div class="notice">במחשב היעד שלך (i3-1215U, ‏8GB RAM וגרפיקה משולבת) יש להתחיל בניסויים קטנים. אימון Scratch כאן הוא Transformer ניסיוני עם tokenizer תת־מילתי BPE, לא מודל שיחה מתקדם. לא כל מודל חיצוני ניתן לטעינה או לייצוא כ-GGUF; נדרש מתאם תואם לארכיטקטורה.</div>
 <p class="muted">כל הקבצים נשמרים בתיקיית הפרויקט. השרת מקשיב ל-127.0.0.1 בלבד. לא מתבצעות פניות לרשת. אין להעלות למאגר GitHub מסמכים פרטיים או נתוני אימון אישיים.</p>
 </section>
-<footer>Local AI Studio 0.3.0 · ממשק מקומי · אימון דורש התקנת PyTorch תואם במצב לא מקוון.</footer>
+<footer>Local AI Studio 0.4.0 · ממשק מקומי · אימון דורש התקנת PyTorch תואם במצב לא מקוון.</footer>
 </main>
 <script>
 const $=id=>document.getElementById(id);
