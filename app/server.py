@@ -625,6 +625,13 @@ class Handler(BaseHTTPRequestHandler):
                 target=DATASETS/f"{name}-{stamp}.{fmt}"
                 target.write_text(content,encoding="utf-8")
                 self.send_json(201,{"saved":target.name,"characters":len(content)})
+            elif path == "/api/dataset-delete":
+                filename = Path(str(body.get("name", ""))).name
+                target = next((item for item in dataset_files() if item.name == filename), None)
+                if target is None:
+                    raise ValueError("קובץ הנתונים לא נמצא.")
+                target.unlink()
+                self.send_json(200, {"success": True, "deleted": filename})
             elif path == "/api/prepare":
                 result=prepare_corpus()
                 self.send_json(200,{"success":True,**result})
