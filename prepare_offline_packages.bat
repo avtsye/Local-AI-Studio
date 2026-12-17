@@ -15,7 +15,10 @@ if errorlevel 1 (
 )
 if not exist "offline_packages" mkdir "offline_packages"
 echo Downloading CPU-only PyTorch wheels...
-py -3.13 -m pip download "torch>=2.6,<3" --index-url https://download.pytorch.org/whl/cpu --dest offline_packages
+py -3.13 -m pip download "torch>=2.6,<3" --no-deps --index-url https://download.pytorch.org/whl/cpu --dest offline_packages
+if errorlevel 1 goto failed
+echo Downloading PyTorch runtime dependencies...
+py -3.13 -m pip download filelock typing-extensions sympy networkx jinja2 fsspec --dest offline_packages
 if errorlevel 1 goto failed
 echo Downloading Transformers, Accelerate, Safetensors, PEFT and dependencies from PyPI...
 py -3.13 -m pip download "transformers>=4.49,<5" "accelerate>=1.2,<2" "safetensors>=0.5,<1" "peft>=0.14,<1" --dest offline_packages
