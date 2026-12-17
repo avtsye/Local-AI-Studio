@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 
 from dataset_tools import (
     dataset_summary,
+    inspect_jsonl,
     load_jsonl_conversations,
     parse_conversation_record,
     stable_source_split,
@@ -58,6 +59,26 @@ class DatasetToolsTests(unittest.TestCase):
         self.assertTrue(split["train"])
         self.assertTrue(split["validation"])
         self.assertFalse(split["test"])
+
+    def test_inspect_jsonl_accepts_text_and_conversation_records(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "mixed.jsonl"
+            text_record = {"text": "טקסט אתר", "source_url": "https://example.org/a"}
+            conversation = {"messages": [
+                {"role": "user", "content": "שאלה"},
+                {"role": "assistant", "content": "תשובה"},
+            ]}
+            path.write_text(
+                json.dumps(text_record, ensure_ascii=False) + "\n"
+                + json.dumps(conversation, ensure_ascii=False) + "\n"
+                + "bad-json\n",
+                encoding="utf-8",
+            )
+            report = inspect_jsonl(path)
+        self.assertEqual(report["text_records"], 1)
+        self.assertEqual(report["conversations"], 1)
+        self.assertEqual(report["sources"], 1)
+        self.assertEqual(len(report["invalid_rows"]), 1)
 
     def test_summary_counts_messages_and_characters(self):
         records = [{"messages": [
