@@ -28,6 +28,21 @@ def dataset_files():
 def model_dirs():
     return sorted(p for p in MODELS.iterdir() if p.is_dir())
 
+def conversation_file(model_id, conversation_id):
+    model_key = safe_name(model_id)
+    conversation_key = "".join(ch for ch in str(conversation_id) if ch.isalnum() or ch in "-_")[:64]
+    if not conversation_key:
+        conversation_key = "default"
+    folder = CHATS / model_key
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / (conversation_key + ".jsonl")
+
+
+def legacy_chat_file(model_id):
+    return CHATS / (safe_name(model_id) + ".jsonl")
+
+
+
 def safe_name(value):
     value = "".join(c for c in str(value) if c.isalnum() or c in "-_ ").strip()
     return (value[:48] or "model").replace(" ", "-")
@@ -422,10 +437,28 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"dependencies": external_runtime.dependencies(), "models": external_runtime.list_models(), "directory": str(external_runtime.PRETRAINED.relative_to(ROOT))})
         elif path == "/api/training":
             self.send_json(200, dict(TRAIN_STATE))
+        elif path == "/api/conversations":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            model_id = query.get("model_id", [""])[0]
+            folder = CHATS / safe_name(model_id)
+            items = []
+            if folder.is_dir():
+                for item in sorted(folder.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True):
+                    preview = ""
+                    try:
+                        first = next((json.loads(line) for line in item.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()), {})
+                        preview = str(first.get("content", ""))[:80]
+                    except Exception:
+                        pass
+                    items.append({"conversation_id": item.stem, "preview": preview, "updated": datetime.datetime.fromtimestamp(item.stat().st_mtime).isoformat(timespec="seconds")})
+            self.send_json(200, {"items": items})
         elif path == "/api/chat-history":
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            model_id = safe_name(query.get("model_id", [""])[0])
-            history_file = CHATS / (model_id + ".jsonl")
+            model_id = query.get("model_id", [""])[0]
+            conversation_id = query.get("conversation_id", ["default"])[0]
+            history_file = conversation_file(model_id, conversation_id)
+            if conversation_id == "default" and not history_file.exists():
+                history_file = legacy_chat_file(model_id)
             items = []
             if history_file.exists():
                 for line in history_file.read_text(encoding="utf-8", errors="replace").splitlines()[-200:]:
@@ -495,15 +528,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(202, {"stopping": True, "message": "בקשת העצירה התקבלה."})
             elif path == "/api/chat-clear":
                 model_id = str(body.get("model_id", ""))
+                conversation_id = str(body.get("conversation_id", "default"))
                 if not model_id: raise ValueError("בחר מודל לפני פתיחת שיחה חדשה.")
-                history_file = CHATS / (safe_name(model_id) + ".jsonl")
+                history_file = conversation_file(model_id, conversation_id)
                 if history_file.exists(): history_file.unlink()
-                self.send_json(200, {"success": True, "message": "נפתחה שיחה חדשה."})
+                self.send_json(200, {"success": True, "message": "השיחה נמחקה."})
             elif path == "/api/chat":
                 model_id = str(body.get("model_id", ""))
                 prompt = str(body.get("message", "")).strip()
                 if not prompt: raise ValueError("יש לכתוב הודעה.")
-                history_file = CHATS / (safe_name(model_id) + ".jsonl")
+                conversation_id = str(body.get("conversation_id", "default"))
+                history_file = conversation_file(model_id, conversation_id)
+                if conversation_id == "default" and not history_file.exists():
+                    history_file = legacy_chat_file(model_id)
                 previous = []
                 if history_file.exists():
                     for line in history_file.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]:
@@ -529,8 +566,8 @@ class Handler(BaseHTTPRequestHandler):
                     answer = generate(model_id, transcript + "\nעוזר:", body.get("max_tokens",160), body.get("temperature",0.8), body.get("top_p",0.9))
                 stamp = datetime.datetime.now().isoformat(timespec="seconds")
                 with history_file.open("a", encoding="utf-8") as chat_file:
-                    chat_file.write(json.dumps({"role":"user","content":prompt,"timestamp":stamp}, ensure_ascii=False) + "\\n")
-                    chat_file.write(json.dumps({"role":"assistant","content":answer,"timestamp":stamp}, ensure_ascii=False) + "\\n")
+                    chat_file.write(json.dumps({"role":"user","content":prompt,"timestamp":stamp}, ensure_ascii=False) + "\n")
+                    chat_file.write(json.dumps({"role":"assistant","content":answer,"timestamp":stamp}, ensure_ascii=False) + "\n")
                 self.send_json(200,{"answer":answer,"notice":"ההקשר האחרון של השיחה מועבר למודל ונשמר מקומית. איכות התשובה תלויה במודל שנבחר."})
             else:
                 self.send_json(404,{"error":"Not found"})
