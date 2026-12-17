@@ -472,6 +472,12 @@ class Handler(BaseHTTPRequestHandler):
                     STOP_EVENT.set()
                     TRAIN_STATE["message"] = "בקשת עצירה התקבלה; האימון יעצור בצורה מסודרת וישמור את התוצאה האפשרית."
                 self.send_json(202, {"stopping": True, "message": "בקשת העצירה התקבלה."})
+            elif path == "/api/chat-clear":
+                model_id = str(body.get("model_id", ""))
+                if not model_id: raise ValueError("בחר מודל לפני פתיחת שיחה חדשה.")
+                history_file = CHATS / (safe_name(model_id) + ".jsonl")
+                if history_file.exists(): history_file.unlink()
+                self.send_json(200, {"success": True, "message": "נפתחה שיחה חדשה."})
             elif path == "/api/chat":
                 model_id = str(body.get("model_id", ""))
                 prompt = str(body.get("message", "")).strip()
