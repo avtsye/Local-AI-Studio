@@ -7,12 +7,14 @@ sys.path.insert(0, str(ROOT / "app"))
 import tokenizer as bpe
 import external_runtime
 import diagnostics
+import evaluation
 DATASETS = ROOT / "data" / "datasets"
 PROCESSED = ROOT / "data" / "processed"
 MODELS = ROOT / "models"
 LOGS = ROOT / "logs"
 CHATS = ROOT / "chats"
-for folder in (DATASETS, PROCESSED, MODELS, LOGS, CHATS):
+EVALUATIONS = ROOT / "evaluations"
+for folder in (DATASETS, PROCESSED, MODELS, LOGS, CHATS, EVALUATIONS):
     folder.mkdir(parents=True, exist_ok=True)
 HOST, PORT = "127.0.0.1", 8765
 INDEX = ROOT / "app" / "index.html"
@@ -21,6 +23,8 @@ TRAIN_LOCK = threading.Lock()
 STOP_EVENT = threading.Event()
 TRAIN_STATE = {"running": False, "status": "idle", "message": "טרם הופעל אימון", "step": 0, "max_steps": 0, "loss": None, "validation_loss": None, "perplexity": None, "model_id": None}
 MODEL_CACHE = {}
+EVALUATION_LOCK = threading.Lock()
+EVALUATION_STATE = {"running": False, "status": "idle", "message": "טרם הופעלה בדיקה", "report": None, "error": None}
 
 def dataset_files():
     return sorted(p for p in DATASETS.iterdir() if p.is_file() and p.suffix.lower() in (".txt", ".csv", ".jsonl"))
@@ -285,6 +289,32 @@ def train_worker(config):
             TRAIN_STATE.update({"running": False, "status": "error", "message": str(exc)})
         (LOGS / "training-error.log").write_text(traceback.format_exc(), encoding="utf-8")
 
+def evaluation_worker(config):
+    global EVALUATION_STATE
+    try:
+        report = evaluation.run_evaluation(
+            config["model_id"], config["records"], generate,
+            max_tokens=config.get("max_tokens", 96),
+            temperature=config.get("temperature", 0.2),
+            top_p=config.get("top_p", 0.9),
+        )
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        filename = safe_name(config["model_id"]) + "-" + stamp + ".json"
+        target = EVALUATIONS / filename
+        temporary = target.with_name(target.name + ".saving")
+        temporary.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary.replace(target)
+        with EVALUATION_LOCK:
+            EVALUATION_STATE.update({
+                "running": False, "status": "completed",
+                "message": f"הבדיקה הסתיימה: {report['summary']['examples']} דוגמאות.",
+                "report": filename, "summary": report["summary"], "error": None,
+            })
+    except Exception as exc:
+        with EVALUATION_LOCK:
+            EVALUATION_STATE.update({"running": False, "status": "error", "message": str(exc), "error": str(exc)})
+
+
 def lora_worker(config):
     try:
         corpus_path = PROCESSED / "corpus.txt"
@@ -437,6 +467,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"dependencies": external_runtime.dependencies(), "models": external_runtime.list_models(), "directory": str(external_runtime.PRETRAINED.relative_to(ROOT))})
         elif path == "/api/training":
             self.send_json(200, dict(TRAIN_STATE))
+        elif path == "/api/evaluation":
+            reports = sorted((p.name for p in EVALUATIONS.glob("*.json")), reverse=True)
+            payload = dict(EVALUATION_STATE)
+            payload["reports"] = reports[:30]
+            self.send_json(200, payload)
         elif path == "/api/conversations":
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             model_id = query.get("model_id", [""])[0]
@@ -511,6 +546,20 @@ class Handler(BaseHTTPRequestHandler):
                     TRAIN_STATE.update({"running":True,"status":"running","message":"מכין אימון…","step":0,"max_steps":min(max(int(body.get("max_steps",100)),10),2000),"loss":None,"validation_loss":None,"perplexity":None,"model_id":None})
                 threading.Thread(target=train_worker,args=(body,),daemon=True).start()
                 self.send_json(202,{"started":True,"message":"האימון התחיל ברקע."})
+            elif path == "/api/evaluate":
+                model_id = str(body.get("model_id", "")).strip()
+                dataset_name = Path(str(body.get("dataset_name", ""))).name
+                source = next((item for item in dataset_files() if item.name == dataset_name), None)
+                if not model_id: raise ValueError("בחר מודל לבדיקה.")
+                if source is None or source.suffix.lower() != ".jsonl":
+                    raise ValueError("בחר קובץ JSONL קיים ממאגר הנתונים.")
+                records, errors = evaluation.load_evaluation_records(source, limit=30)
+                with EVALUATION_LOCK:
+                    if EVALUATION_STATE["running"]: raise ValueError("כבר מתבצעת בדיקה.")
+                    EVALUATION_STATE.update({"running": True, "status": "running", "message": "בדיקת המודל התחילה…", "report": None, "error": None})
+                config = {"model_id": model_id, "records": records, "dataset_errors": errors, "max_tokens": min(max(int(body.get("max_tokens", 96)), 16), 256), "temperature": min(max(float(body.get("temperature", 0.2)), 0.1), 2.0), "top_p": min(max(float(body.get("top_p", 0.9)), 0.05), 1.0)}
+                threading.Thread(target=evaluation_worker, args=(config,), daemon=True).start()
+                self.send_json(202, {"started": True, "records": len(records), "invalid_rows": len(errors)})
             elif path == "/api/train-lora":
                 with TRAIN_LOCK:
                     if TRAIN_STATE["running"]: raise ValueError("כבר מתבצע אימון.")
