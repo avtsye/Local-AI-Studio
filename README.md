@@ -58,3 +58,15 @@ Runtime data and model artifacts are excluded from Git.
 - Hebrew setup guide: [README_HE.md](README_HE.md)
 
 The three-stage implementation is merged into main. It remains a development build until end-to-end checks, offline installation, and hardware validation pass.
+
+## HTTPS certificate configuration
+
+The website crawler keeps normal Python TLS certificate verification enabled. If a managed network or security product uses its own CA certificate, export the **public CA certificate only** as a PEM/CRT file and set these variables in PowerShell before starting the app:
+
+```powershell
+$env:SSL_CERT_FILE = "C:\Certificates\organization-ca.pem"
+$env:PIP_CERT = "C:\Certificates\organization-ca.pem"
+.\run.bat
+```
+
+`SSL_CERT_FILE` lets Python and the crawler use the trusted CA bundle; `PIP_CERT` configures pip. Export the public CA certificate from the Windows certificate manager or obtain it from the system administrator. **Never export a private key or disable certificate verification.** If the CA is already in Windows' trusted certificate store, no extra setting may be needed.
