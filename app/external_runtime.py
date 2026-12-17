@@ -162,11 +162,11 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messa
     else:
         folder = _folder(model_id)
         base_folder = folder
-    enforce_memory_preflight(base_folder, training=False)
     key = str(folder)
     with LOCK:
         cached = CACHE.get(key)
     if cached is None:
+        enforce_memory_preflight(base_folder, training=False)
         try:
             import torch
             from transformers import AutoModelForCausalLM, AutoTokenizer
