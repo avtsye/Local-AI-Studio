@@ -13,7 +13,11 @@ if errorlevel 1 (
   exit /b 1
 )
 echo Installing only from offline_packages. No internet access will be used.
-py -3 -m pip install --no-index --find-links="%CD%\offline_packages" -r requirements-offline.txt
+if exist ".venv\Scripts\python.exe" (
+  ".venv\Scripts\python.exe" -m pip install --no-index --find-links="%CD%\offline_packages" -r requirements-offline.txt
+) else (
+  py -3.11 -m pip install --no-index --find-links="%CD%\offline_packages" -r requirements-offline.txt
+)
 if errorlevel 1 (
   echo Installation failed. Check matching Windows Python 3.11 x64 wheel files for every package in requirements-offline.txt.
   pause
