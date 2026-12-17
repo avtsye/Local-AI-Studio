@@ -1,4 +1,4 @@
-# Local AI Studio 0.6.0
+# Local AI Studio 0.8.0
 
 Local-first Hebrew language-model experimentation on Windows. The application runs on loopback only and does not call external services.
 
