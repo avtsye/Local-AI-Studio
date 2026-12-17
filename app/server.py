@@ -264,7 +264,7 @@ def prepare_corpus():
     train_path = write_text("corpus.txt", train_records)
     validation_path = write_text("corpus-validation.txt", validation_records)
     test_path = write_text("corpus-test.txt", test_records)
-    return {
+    summary = {
         "documents": len(dataset_files()), "unique_paragraphs": len(records),
         "train_paragraphs": len(train_records), "validation_paragraphs": len(validation_records),
         "test_paragraphs": len(test_records), "split_strategy": split_strategy,
@@ -274,6 +274,11 @@ def prepare_corpus():
         "validation_path": str(validation_path.relative_to(ROOT)),
         "test_path": str(test_path.relative_to(ROOT)),
     }
+    split_meta = PROCESSED / "corpus-split.json"
+    temporary_meta = split_meta.with_name(split_meta.name + ".saving")
+    temporary_meta.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary_meta.replace(split_meta)
+    return summary
 
 def train_worker(config):
     global TRAIN_STATE
@@ -294,6 +299,8 @@ def train_worker(config):
             prepare_corpus()
         text = corpus_path.read_text(encoding="utf-8")
         validation_text = validation_path.read_text(encoding="utf-8") if validation_path.exists() else ""
+        split_meta_path = PROCESSED / "corpus-split.json"
+        dataset_split = json.loads(split_meta_path.read_text(encoding="utf-8")) if split_meta_path.is_file() else {}
         if len(text) < 300:
             raise RuntimeError("נדרשים לפחות 300 תווים במאגר כדי להתחיל ניסוי אימון.")
         stage(f"שלב 3/6: בונה Tokenizer מתוך {len(text):,} תווים…")
@@ -404,7 +411,7 @@ def train_worker(config):
                     "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
                     "vocab_size": len(vocab)}, outdir / "checkpoint.pt")
         bpe.save(tokenizer, outdir / "tokenizer.json")
-        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-BPE", "language": "hebrew", "version": 1, "parent_model": resume_id, "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": start_step + completed_steps, "final_loss": float(loss.item()), "validation_loss": validation_loss, "perplexity": validation_perplexity, "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
+        (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-BPE", "language": "hebrew", "version": 1, "parent_model": resume_id, "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": start_step + completed_steps, "final_loss": float(loss.item()), "validation_loss": validation_loss, "perplexity": validation_perplexity, "dataset_split": dataset_split, "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
         write_model_manifest(outdir)
         stopped = STOP_EVENT.is_set()
         with TRAIN_LOCK:
