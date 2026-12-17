@@ -116,6 +116,14 @@ def list_models():
                 "final_loss": None,
                 "config": {}
             })
+    for name, folder_path in sorted(_registered_models().items()):
+        folder = Path(folder_path).expanduser()
+        config = {}
+        try:
+            config = json.loads((folder / "config.json").read_text(encoding="utf-8"))
+        except Exception:
+            pass
+        items.append({"model_id": "external-" + name, "base_model": folder.name, "architecture": config.get("model_type", "Transformers"), "language": "unknown", "training_steps": 0, "final_loss": None, "config": config, "registered_path": str(folder)})
     ADAPTERS.mkdir(parents=True, exist_ok=True)
     for folder in sorted(ADAPTERS.iterdir()):
         if folder.is_dir() and (folder / "adapter_config.json").is_file():
@@ -139,11 +147,66 @@ def list_models():
             })
     return items
 
+REGISTRY_FILE = PRETRAINED / "registry.json"
+
+
+def _registered_models():
+    try:
+        data = json.loads(REGISTRY_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def register_model(model_id, folder_path):
+    key = str(model_id).removeprefix("external-")
+    folder = Path(folder_path).expanduser().resolve()
+    if not key or not folder.is_dir() or not (folder / "config.json").is_file():
+        raise ValueError("בחר תיקיית מודל מקומית תקינה הכוללת config.json.")
+    weight_candidates = [
+        "model.safetensors", "pytorch_model.bin",
+        "model.safetensors.index.json", "pytorch_model.bin.index.json",
+    ]
+    if not any((folder / name).is_file() for name in weight_candidates):
+        raise ValueError("לא נמצאו קובצי משקולות Transformers בתיקייה.")
+    if folder == PRETRAINED.resolve() or PRETRAINED.resolve() in folder.parents:
+        raise ValueError("מודל שכבר נמצא בתיקיית models/pretrained אינו דורש רישום נוסף.")
+    registry = _registered_models()
+    if key in registry or (PRETRAINED / key).is_dir():
+        raise ValueError("כבר קיים מודל בשם זה.")
+    registry[key] = str(folder)
+    temporary = REGISTRY_FILE.with_name(REGISTRY_FILE.name + ".saving")
+    temporary.write_text(json.dumps(registry, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(REGISTRY_FILE)
+    return "external-" + key
+
+
+def unregister_model(model_id):
+    key = str(model_id).removeprefix("external-")
+    registry = _registered_models()
+    if key not in registry:
+        raise ValueError("המודל אינו רשום כמודל מקומי חיצוני.")
+    folder_path = registry.pop(key)
+    temporary = REGISTRY_FILE.with_name(REGISTRY_FILE.name + ".saving")
+    temporary.write_text(json.dumps(registry, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(REGISTRY_FILE)
+    with LOCK:
+        stale = CACHE.pop(str(Path(folder_path).expanduser().resolve()), None)
+    del stale
+    return key
+
+
 def _folder(model_id):
     name = model_id.removeprefix("external-")
-    folder = (PRETRAINED / name).resolve()
-    if folder.parent != PRETRAINED.resolve() or not (folder / "config.json").is_file():
-        raise RuntimeError("המודל החיצוני לא נמצא תחת models/pretrained או שחסר config.json.")
+    registry = _registered_models()
+    if name in registry:
+        folder = Path(registry[name]).expanduser().resolve()
+    else:
+        folder = (PRETRAINED / name).resolve()
+        if folder.parent != PRETRAINED.resolve():
+            raise RuntimeError("נתיב המודל החיצוני אינו תקין.")
+    if not folder.is_dir() or not (folder / "config.json").is_file():
+        raise RuntimeError("המודל החיצוני לא נמצא או שחסר config.json.")
     return folder
 
 def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9, messages=None, stream_callback=None, stop_sequences=None):
