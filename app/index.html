@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local AI Studio</title>
+<style>
+:root{font-family:Arial,"Segoe UI",sans-serif;color:#202938;background:#f4f6f9}
+*{box-sizing:border-box}body{margin:0}.shell{max-width:1100px;margin:auto;padding:24px}
+header{background:#182536;color:white;padding:24px;border-radius:16px;margin-bottom:18px}
+h1{margin:0 0 8px;font-size:27px}header p{margin:0;color:#d3deeb}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.card{background:white;border:1px solid #e1e6ed;border-radius:14px;padding:18px;box-shadow:0 2px 8px #172b4309}
+.card h2{font-size:18px;margin:0 0 12px}.metric{font-size:27px;font-weight:700}.muted{color:#667386;font-size:13px}
+.status{display:inline-block;border-radius:20px;padding:5px 10px;background:#fff2d6;color:#795400;font-size:12px}
+label{display:block;font-weight:600;margin:12px 0 6px}
+input,textarea{width:100%;border:1px solid #ccd5e0;border-radius:9px;padding:10px;font:inherit}
+textarea{min-height:150px;resize:vertical}
+button{border:0;border-radius:9px;background:#2459a6;color:white;padding:11px 16px;font:inherit;cursor:pointer;margin-top:12px}
+button:disabled{opacity:.45;cursor:not-allowed}.wide{width:100%}
+.notice{background:#fff8e8;border:1px solid #f0dba8;padding:12px;border-radius:10px;line-height:1.6}
+ul{padding-right:20px}.row{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #edf0f4;padding:9px 0}
+footer{color:#718096;font-size:12px;padding:20px 2px}
+</style>
+</head>
+<body><main class="shell">
+<header><h1>Local AI Studio</h1><p>סביבת יצירה, אימון והרצה של מודלי שפה – מקומית במחשב שלך</p></header>
+<section class="grid">
+<div class="card"><h2>מצב המערכת</h2><div class="metric" id="appState">בודק…</div><p class="muted" id="pyInfo"></p><span class="status">מצב מקומי – ללא חיבור חיצוני</span></div>
+<div class="card"><h2>מאגרי אימון</h2><div class="metric" id="fileCount">—</div><p class="muted" id="charCount">טוען נתונים…</p></div>
+<div class="card"><h2>מנוע אימון</h2><div class="metric" id="torchState">בודק…</div><p class="muted" id="trainInfo">האימון עדיין אינו מוגדר בגרסה הראשונית.</p></div>
+</section>
+<section class="grid" style="margin-top:14px">
+<div class="card">
+<h2>הוספת טקסט למאגר</h2><p class="muted">הטקסט יישמר כקובץ UTF-8 במחשב. בגרסה זו ניתן להוסיף טקסט בהדבקה.</p>
+<label for="docName">שם המסמך</label><input id="docName" value="hebrew-text" maxlength="48">
+<label for="docText">תוכן</label><textarea id="docText" placeholder="הדבק כאן טקסט עברי..."></textarea>
+<button class="wide" id="saveBtn">שמירת הטקסט במאגר</button><p id="saveResult" class="muted" aria-live="polite"></p>
+</div>
+<div class="card"><h2>קבצים במאגר</h2><div id="datasetList" class="muted">טוען…</div></div>
+</section>
+<section class="card" style="margin-top:14px">
+<h2>תוכנית העבודה</h2>
+<div class="notice"><b>חשוב:</b> זו תשתית ראשונית לניהול מקומי, ולא מנוע אימון פעיל עדיין. לא יוצג כפתור אימון מדומה. לפני אימון נתקין חבילת PyTorch וכלים מתאימים ממקור התקנה לא מקוון, ונוסיף בדיקות התאמה לזיכרון המחשב.</div>
+<ul><li>שלב 1 – ממשק מקומי וניהול מאגרי טקסט: זמין.</li><li>שלב 2 – ניקוי נתונים, חלוקה לאימון/בדיקה ו-Tokenizer עברי.</li><li>שלב 3 – מודל Transformer קטן לאימון מאפס.</li><li>שלב 4 – מסלול התאמת מודל קיים מקובץ מקומי.</li><li>שלב 5 – הרצה ושיחה מקומית, שמירת גרסאות וייצוא.</li></ul>
+</section>
+<footer>Local AI Studio 0.1.0 · השרת מקשיב לכתובת 127.0.0.1 בלבד.</footer>
+</main>
+<script>
+async function refresh(){
+ try{
+  const s=await (await fetch('/api/status')).json();
+  document.getElementById('appState').textContent='פעיל';
+  document.getElementById('pyInfo').textContent='Python '+s.python;
+  document.getElementById('fileCount').textContent=s.dataset_files;
+  document.getElementById('charCount').textContent=s.dataset_characters.toLocaleString('he-IL')+' תווים שמורים';
+  document.getElementById('torchState').textContent=s.torch.available?'מותקן':'לא מותקן';
+  document.getElementById('trainInfo').textContent=s.torch.available?'PyTorch '+s.torch.version+' זמין; מנוע האימון טרם הוגדר.':'נדרשת התקנה לא מקוונת של PyTorch לפני פיתוח האימון.';
+  const d=await (await fetch('/api/datasets')).json(), list=document.getElementById('datasetList'); list.replaceChildren();
+  if(!d.items.length) list.textContent='עדיין לא נוספו מסמכים.';
+  d.items.forEach(x=>{const div=document.createElement('div');div.className='row';const a=document.createElement('span');a.textContent=x.name;const b=document.createElement('span');b.textContent=x.characters.toLocaleString('he-IL')+' תווים';div.append(a,b);list.append(div)});
+ }catch(e){document.getElementById('appState').textContent='שגיאת חיבור';}
+}
+document.getElementById('saveBtn').addEventListener('click',async()=>{
+ const btn=document.getElementById('saveBtn'), result=document.getElementById('saveResult');btn.disabled=true;result.textContent='שומר…';
+ try{const r=await fetch('/api/datasets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('docName').value,content:document.getElementById('docText').value})});const data=await r.json();if(!r.ok)throw new Error(data.error||'שמירה נכשלה');result.textContent='נשמר בהצלחה: '+data.saved;document.getElementById('docText').value='';await refresh()}
+ catch(e){result.textContent='שגיאה: '+e.message}finally{btn.disabled=false}
+});
+refresh();
+</script></body></html>
