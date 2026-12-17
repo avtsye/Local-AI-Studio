@@ -486,12 +486,20 @@ class Handler(BaseHTTPRequestHandler):
                                 previous.append(item)
                         except (json.JSONDecodeError, AttributeError):
                             continue
-                messages = previous[-20:] + [{"role": "user", "content": prompt}]
+                style = str(body.get("style", "default"))
+                style_guidance = {
+                    "simple": "ענה בעברית פשוטה וברורה, והסבר מונחים קשים.",
+                    "steps": "ארגן את התשובה בשלבים ממוספרים כאשר הדבר מתאים.",
+                    "bullets": "העדף נקודות קצרות ומסודרות כאשר הדבר מתאים.",
+                    "formal": "ענה בסגנון רשמי, מדויק וענייני."
+                }.get(style, "")
+                model_prompt = (style_guidance + "\n\n" + prompt) if style_guidance else prompt
+                messages = previous[-20:] + [{"role": "user", "content": model_prompt}]
                 if model_id.startswith(("external-", "adapter-")):
-                    answer = external_runtime.generate(model_id, prompt, body.get("max_tokens",160), body.get("temperature",0.8), body.get("top_p",0.9), messages=messages)
+                    answer = external_runtime.generate(model_id, model_prompt, body.get("max_tokens",160), body.get("temperature",0.8), body.get("top_p",0.9), messages=messages)
                 else:
-                    transcript = "\\n".join(("משתמש: " if x["role"] == "user" else "עוזר: ") + x["content"] for x in messages)
-                    answer = generate(model_id, transcript + "\\nעוזר:", body.get("max_tokens",160), body.get("temperature",0.8), body.get("top_p",0.9))
+                    transcript = "\n".join(("משתמש: " if x["role"] == "user" else "עוזר: ") + x["content"] for x in messages)
+                    answer = generate(model_id, transcript + "\nעוזר:", body.get("max_tokens",160), body.get("temperature",0.8), body.get("top_p",0.9))
                 stamp = datetime.datetime.now().isoformat(timespec="seconds")
                 with history_file.open("a", encoding="utf-8") as chat_file:
                     chat_file.write(json.dumps({"role":"user","content":prompt,"timestamp":stamp}, ensure_ascii=False) + "\\n")
