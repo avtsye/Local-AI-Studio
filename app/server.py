@@ -585,6 +585,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(404, {"error": "דוח הבדיקה לא נמצא."})
             else:
                 self.send_json(200, json.loads(target.read_text(encoding="utf-8")))
+        elif path == "/api/compare-evaluations":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            first_name = Path(query.get("first", [""])[0]).name
+            second_name = Path(query.get("second", [""])[0]).name
+            first_path, second_path = EVALUATIONS / first_name, EVALUATIONS / second_name
+            if any(path.suffix.lower() != ".json" or not path.is_file() for path in (first_path, second_path)):
+                self.send_json(404, {"error": "יש לבחור שני דוחות בדיקה קיימים."})
+            else:
+                first = json.loads(first_path.read_text(encoding="utf-8"))
+                second = json.loads(second_path.read_text(encoding="utf-8"))
+                a, b = first.get("summary", {}), second.get("summary", {})
+                same_prompts = [row.get("prompt") for row in first.get("results", [])] == [row.get("prompt") for row in second.get("results", [])]
+                def delta(key):
+                    left, right = a.get(key), b.get(key)
+                    return round(right - left, 4) if isinstance(left, (int, float)) and isinstance(right, (int, float)) else None
+                self.send_json(200, {"same_prompts": same_prompts, "first_model": a.get("model_id"), "second_model": b.get("model_id"), "first": a, "second": b, "delta": {"exact_match_rate": delta("exact_match_rate"), "average_character_f1": delta("average_character_f1"), "average_seconds": delta("average_seconds")}})
         elif path == "/api/crawl":
             self.send_json(200, dict(CRAWL_STATE))
         elif path == "/api/conversations":
