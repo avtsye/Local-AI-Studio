@@ -826,6 +826,8 @@ class Handler(BaseHTTPRequestHandler):
                 result=prepare_corpus()
                 self.send_json(200,{"success":True,**result})
             elif path == "/api/train":
+                if EVALUATION_STATE.get("running"):
+                    raise ValueError("יש להמתין לסיום בדיקת המודל לפני התחלת אימון.")
                 if get_torch() is None: raise ValueError("PyTorch אינו מותקן. הוסף את חבילות ההתקנה המתאימות לתיקיית offline_packages והתקן אותן מקומית.")
                 estimate = diagnostics.estimate_scratch_memory_mb(
                     512, min(max(int(body.get("embedding_dim", 64)), 32), 128),
@@ -857,6 +859,8 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=crawl_worker, args=(config,), daemon=True).start()
                 self.send_json(202, {"started": True, "message": "הסריקה התחילה. החיבור לאתר מתבצע רק משום שביקשת להתחיל סריקה."})
             elif path == "/api/evaluate":
+                if TRAIN_STATE.get("running"):
+                    raise ValueError("יש להמתין לסיום האימון לפני הפעלת מעבדת בדיקות.")
                 model_id = str(body.get("model_id", "")).strip()
                 dataset_name = Path(str(body.get("dataset_name", ""))).name
                 source = next((item for item in dataset_files() if item.name == dataset_name), None)
@@ -871,6 +875,8 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=evaluation_worker, args=(config,), daemon=True).start()
                 self.send_json(202, {"started": True, "records": len(records), "invalid_rows": len(errors)})
             elif path == "/api/train-lora":
+                if EVALUATION_STATE.get("running"):
+                    raise ValueError("יש להמתין לסיום בדיקת המודל לפני התחלת אימון LoRA.")
                 with TRAIN_LOCK:
                     if TRAIN_STATE["running"]: raise ValueError("כבר מתבצע אימון.")
                     if get_torch() is None: raise ValueError("PyTorch אינו מותקן.")
@@ -893,6 +899,8 @@ class Handler(BaseHTTPRequestHandler):
                 if history_file.exists(): history_file.unlink()
                 self.send_json(200, {"success": True, "message": "השיחה נמחקה."})
             elif path == "/api/chat-stream":
+                if TRAIN_STATE.get("running"):
+                    raise ValueError("מומלץ להמתין לסיום האימון לפני פתיחת שיחה, כדי למנוע מחסור בזיכרון.")
                 model_id = str(body.get("model_id", "")).strip()
                 prompt = str(body.get("message", "")).strip()
                 conversation_id = str(body.get("conversation_id", "default"))
@@ -960,6 +968,8 @@ class Handler(BaseHTTPRequestHandler):
                         raise
                 self.close_connection = True
             elif path == "/api/chat":
+                if TRAIN_STATE.get("running"):
+                    raise ValueError("מומלץ להמתין לסיום האימון לפני פתיחת שיחה, כדי למנוע מחסור בזיכרון.")
                 model_id = str(body.get("model_id", ""))
                 prompt = str(body.get("message", "")).strip()
                 if not prompt: raise ValueError("יש לכתוב הודעה.")
