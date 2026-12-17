@@ -5,6 +5,7 @@ import json, urllib.parse, datetime, sys, threading, csv, io, re, traceback, ran
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
 import tokenizer as bpe
+import external_runtime
 DATASETS = ROOT / "data" / "datasets"
 PROCESSED = ROOT / "data" / "processed"
 MODELS = ROOT / "models"
@@ -75,7 +76,7 @@ def status_payload():
     except Exception:
         memory = {"available_mb": None, "total_mb": None}
     return {
-        "app_version": "0.4.0", "python": sys.version.split()[0],
+        "app_version": "0.5.0", "python": sys.version.split()[0],
         "host": HOST, "port": PORT, "offline_mode": True,
         "dataset_files": len(files), "dataset_characters": total_chars,
         "torch": {"available": torch is not None, "version": getattr(torch, "__version__", None) if torch else None},
@@ -255,6 +256,8 @@ def load_model(model_id):
     return torch, model, tokenizer, vocab, block
 
 def generate(model_id, prompt, max_tokens=160):
+    if str(model_id).startswith("external-"):
+        return external_runtime.generate(model_id, prompt, max_tokens)
     torch, model, tokenizer, vocab, block = load_model(model_id)
     if tokenizer:
         ids = bpe.encode(prompt, tokenizer)
@@ -275,7 +278,7 @@ def generate(model_id, prompt, max_tokens=160):
     return bpe.decode(generated_ids, tokenizer) if tokenizer else "".join(vocab[i] for i in generated_ids)
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "LocalAIStudio/0.4"
+    server_version = "LocalAIStudio/0.5"
     def log_message(self, fmt, *args):
         with (LOGS / "server.log").open("a", encoding="utf-8") as f:
             f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} {fmt % args}\n")
@@ -314,6 +317,7 @@ class Handler(BaseHTTPRequestHandler):
                 if meta.exists():
                     try: items.append(json.loads(meta.read_text(encoding="utf-8")))
                     except Exception: pass
+            items.extend(external_runtime.list_models())
             self.send_json(200, {"items":items})
         elif path == "/api/export":
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -329,6 +333,8 @@ class Handler(BaseHTTPRequestHandler):
                     if file_path.is_file():
                         archive.write(file_path, arcname=name)
             self.send_bytes(200, buffer.getvalue(), "application/zip", 'attachment; filename="' + model_id + '.zip"')
+        elif path == "/api/external-status":
+            self.send_json(200, {"dependencies": external_runtime.dependencies(), "models": external_runtime.list_models(), "directory": str(external_runtime.PRETRAINED.relative_to(ROOT))})
         elif path == "/api/training":
             self.send_json(200, dict(TRAIN_STATE))
         elif path == "/api/training-history":
@@ -389,7 +395,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400,{"error":str(exc)})
 
 if __name__ == "__main__":
-    print("Local AI Studio 0.4.0")
+    print("Local AI Studio 0.5.0")
     print(f"Open http://{HOST}:{PORT}")
     try:
         ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
