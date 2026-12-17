@@ -1,4 +1,4 @@
-# Local AI Studio 0.5.0
+# Local AI Studio 0.6.0
 
 Local-first Hebrew language-model experimentation on Windows. The application runs on loopback only and does not call external services.
 
@@ -9,6 +9,7 @@ Local-first Hebrew language-model experimentation on Windows. The application ru
 - Optional PyTorch-based scratch training of a tiny causal Transformer using a basic Unicode BPE tokenizer.
 - Continue training checkpoints produced by this application, with the same vocabulary and architecture.
 - Generate a short continuation from a locally trained checkpoint.
+- Per-model local chat history and adjustable temperature/top-p sampling controls.
 - Discover and run local Hugging Face Transformers models from models/pretrained (local_files_only; no network access).
 - Export native TinyGPT models as portable ZIP bundles.
 - Local model metadata and training progress.
@@ -20,6 +21,6 @@ Local-first Hebrew language-model experimentation on Windows. The application ru
 - Training requires compatible Windows/Python wheels for PyTorch, Transformers, Accelerate and Safetensors in offline_packages; run install_offline.bat. Installation is offline (pip --no-index).
 
 ## Honest limitations
-This is an experimental tiny model, not a capable general-purpose assistant. A sudden shutdown may lose up to 49 steps since the last periodic checkpoint. External local Transformers inference is supported when dependencies are installed and the model folder is copied to models/pretrained. LoRA fine-tuning is not implemented yet. TinyGPT uses a basic BPE tokenizer and can be exported as ZIP; this custom architecture is not directly GGUF-compatible. Hardware with 8GB RAM and an integrated GPU is suitable only for small experiments.
+This is an experimental tiny model, not a capable general-purpose assistant. A sudden shutdown may lose up to 49 steps since the last periodic checkpoint. External local Transformers inference is supported when dependencies are installed and the model folder is copied to models/pretrained. LoRA fine-tuning is not implemented yet. Chat histories are stored locally in chats/ and excluded from Git. TinyGPT uses a basic BPE tokenizer and can be exported as ZIP; this custom architecture is not directly GGUF-compatible. Hardware with 8GB RAM and an integrated GPU is suitable only for small experiments.
 
 See README_HE.md and PROJECT_PLAN_HE.md.
