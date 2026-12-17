@@ -383,10 +383,12 @@ def _evaluate_lora(model, token_ids, sequence_length, torch):
     batches = [torch.tensor(token_ids[pos:pos + seq], dtype=torch.long) for pos in starts]
     input_ids = torch.stack(batches)
     model.eval()
-    with torch.no_grad():
-        loss = model(input_ids=input_ids, labels=input_ids).loss
-    model.train()
-    return float(loss.item())
+    try:
+        with torch.no_grad():
+            loss = model(input_ids=input_ids, labels=input_ids).loss
+        return float(loss.item())
+    finally:
+        model.train()
 
 
 def train_lora(model_id, corpus_path, adapter_name, steps=100, sequence_length=96, rank=4, stop_event=None, progress_callback=None):
@@ -403,8 +405,7 @@ def train_lora(model_id, corpus_path, adapter_name, steps=100, sequence_length=9
         raise RuntimeError("מאגר האימון קצר מדי.")
     tokenizer = AutoTokenizer.from_pretrained(str(base), local_files_only=True, trust_remote_code=False)
     model = AutoModelForCausalLM.from_pretrained(str(base), local_files_only=True, trust_remote_code=False, low_cpu_mem_usage=True, torch_dtype=torch.float32)
-    suffixes = {"q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj", "c_attn", "c_proj", "query_key_value", "dense"}
-    targets = sorted({name.rsplit(".", 1)[-1] for name, layer in model.named_modules() if isinstance(layer, torch.nn.Linear) and name.rsplit(".", 1)[-1] in suffixes})
+    targets = _discover_lora_target_modules(model, torch)
     if not targets:
         raise RuntimeError("לא זוהו שכבות Linear מוכרות ל-LoRA בארכיטקטורה זו.")
     rank = min(max(int(rank), 2), 16)
@@ -558,6 +559,29 @@ def _evaluate_sft_windows(model, validation_windows, torch, max_windows=32):
     finally:
         model.train()
     return weighted_loss / target_tokens if target_tokens else None
+
+
+def _discover_lora_target_modules(model, torch):
+    """Return supported Linear projection names present in a local causal LM."""
+    supported = {
+        # Llama, Mistral, Qwen, Gemma and related architectures
+        "q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj",
+        # GPT-2, GPT-J and GPT-Neo
+        "c_attn", "c_proj", "q_attn",
+        # GPT-NeoX, Falcon and several fused-QKV architectures
+        "query_key_value", "dense", "dense_h_to_4h", "dense_4h_to_h",
+        # OPT and encoder-decoder style projections
+        "out_proj", "fc1", "fc2",
+        # MPT and other fused projection variants
+        "Wqkv", "wo", "wq", "wk", "wv",
+    }
+    found = {
+        name.rsplit(".", 1)[-1]
+        for name, layer in model.named_modules()
+        if name and isinstance(layer, torch.nn.Linear)
+        and name.rsplit(".", 1)[-1] in supported
+    }
+    return sorted(found)
 
 
 def train_lora_sft(model_id, dataset_paths, adapter_name, steps=100, sequence_length=96, rank=4, stop_event=None, progress_callback=None):
