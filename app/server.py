@@ -616,8 +616,8 @@ class Handler(BaseHTTPRequestHandler):
             if source is None:
                 self.send_json(404, {"error": "קובץ הנתונים לא נמצא."})
             elif source.suffix.lower() == ".jsonl":
-                records, errors = dataset_tools.load_jsonl_conversations(source)
-                self.send_json(200, {"name": source.name, "format": "jsonl", "summary": dataset_tools.dataset_summary(records), "valid_conversations": len(records), "invalid_rows": errors})
+                report = dataset_tools.inspect_jsonl(source)
+                self.send_json(200, {"name": source.name, "format": "jsonl", **report})
             else:
                 raw_text = source.read_text(encoding="utf-8", errors="replace")
                 paragraphs = [re.sub(r"\s+", " ", part).strip() for part in re.split(r"\n\s*\n", raw_text)]
