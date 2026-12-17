@@ -77,7 +77,7 @@ def status_payload():
     except Exception:
         memory = {"available_mb": None, "total_mb": None}
     return {
-        "app_version": "0.7.0", "python": sys.version.split()[0],
+        "app_version": "0.8.0", "python": sys.version.split()[0],
         "host": HOST, "port": PORT, "offline_mode": True,
         "dataset_files": len(files), "dataset_characters": total_chars,
         "torch": {"available": torch is not None, "version": getattr(torch, "__version__", None) if torch else None},
@@ -221,6 +221,24 @@ def train_worker(config):
             TRAIN_STATE.update({"running": False, "status": "error", "message": str(exc)})
         (LOGS / "training-error.log").write_text(traceback.format_exc(), encoding="utf-8")
 
+def lora_worker(config):
+    try:
+        corpus_path = PROCESSED / "corpus.txt"
+        if not corpus_path.exists():
+            prepare_corpus()
+        result = external_runtime.train_lora(
+            str(config.get("base_model", "")), corpus_path,
+            str(config.get("adapter_name", "hebrew-lora")),
+            config.get("max_steps", 100), config.get("sequence_length", 96),
+            config.get("rank", 4), STOP_EVENT
+        )
+        with TRAIN_LOCK:
+            TRAIN_STATE.update({"running": False, "status": "completed", "message": "אימון LoRA הסתיים ונשמר מתאם מקומי.", "step": result["steps"], "model_id": result["model_id"], "loss": result["final_loss"]})
+    except Exception as exc:
+        with TRAIN_LOCK:
+            TRAIN_STATE.update({"running": False, "status": "error", "message": str(exc)})
+        (LOGS / "lora-error.log").write_text(traceback.format_exc(), encoding="utf-8")
+
 def load_model(model_id):
     torch = get_torch()
     if torch is None:
@@ -258,7 +276,7 @@ def load_model(model_id):
     return torch, model, tokenizer, vocab, block
 
 def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
-    if str(model_id).startswith("external-"):
+    if str(model_id).startswith(("external-", "adapter-")):
         return external_runtime.generate(model_id, prompt, max_tokens, temperature, top_p)
     torch, model, tokenizer, vocab, block = load_model(model_id)
     if tokenizer:
@@ -286,7 +304,7 @@ def generate(model_id, prompt, max_tokens=160, temperature=0.8, top_p=0.9):
     return bpe.decode(generated_ids, tokenizer) if tokenizer else "".join(vocab[i] for i in generated_ids)
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "LocalAIStudio/0.7"
+    server_version = "LocalAIStudio/0.8"
     def log_message(self, fmt, *args):
         with (LOGS / "server.log").open("a", encoding="utf-8") as f:
             f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} {fmt % args}\n")
@@ -394,6 +412,14 @@ class Handler(BaseHTTPRequestHandler):
                     TRAIN_STATE.update({"running":True,"status":"running","message":"מכין אימון…","step":0,"max_steps":min(max(int(body.get("max_steps",100)),10),2000),"loss":None,"validation_loss":None,"perplexity":None,"model_id":None})
                 threading.Thread(target=train_worker,args=(body,),daemon=True).start()
                 self.send_json(202,{"started":True,"message":"האימון התחיל ברקע."})
+            elif path == "/api/train-lora":
+                with TRAIN_LOCK:
+                    if TRAIN_STATE["running"]: raise ValueError("כבר מתבצע אימון.")
+                    if get_torch() is None: raise ValueError("PyTorch אינו מותקן.")
+                    STOP_EVENT.clear()
+                    TRAIN_STATE.update({"running": True, "status": "running", "message": "מכין אימון LoRA מקומי…", "step": 0, "max_steps": min(max(int(body.get("max_steps", 100)), 10), 500), "loss": None, "validation_loss": None, "perplexity": None, "model_id": None})
+                threading.Thread(target=lora_worker, args=(body,), daemon=True).start()
+                self.send_json(202, {"started": True, "message": "אימון LoRA התחיל."})
             elif path == "/api/stop":
                 with TRAIN_LOCK:
                     if not TRAIN_STATE["running"]:
@@ -418,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400,{"error":str(exc)})
 
 if __name__ == "__main__":
-    print("Local AI Studio 0.7.0")
+    print("Local AI Studio 0.8.0")
     print(f"Open http://{HOST}:{PORT}")
     try:
         ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
