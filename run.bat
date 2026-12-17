@@ -14,7 +14,11 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-py -3 app\server.py
+if exist ".venv\Scripts\python.exe" (
+  ".venv\Scripts\python.exe" app\server.py
+) else (
+  py -3 app\server.py
+)
 if errorlevel 1 (
   echo.
   echo Local AI Studio stopped with an error.
