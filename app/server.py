@@ -50,6 +50,18 @@ def extract_text(raw, fmt):
             except json.JSONDecodeError as exc:
                 raise ValueError(f"שגיאת JSONL בשורה {line_no}: {exc.msg}")
             if isinstance(item, dict):
+                messages = item.get("messages")
+                if isinstance(messages, list):
+                    turns = []
+                    for message in messages:
+                        if isinstance(message, dict):
+                            role = str(message.get("role", "user")).strip().lower()
+                            content = message.get("content", "")
+                            if isinstance(content, str) and content.strip():
+                                turns.append(f"{role}: {content.strip()}")
+                    if turns:
+                        out.append("\\n".join(turns))
+                        continue
                 value = item.get("text", item.get("content", item.get("prompt", "")))
                 if not value:
                     value = " ".join(str(v) for v in item.values() if isinstance(v, (str, int, float)))
@@ -460,16 +472,30 @@ class Handler(BaseHTTPRequestHandler):
                     TRAIN_STATE["message"] = "בקשת עצירה התקבלה; האימון יעצור בצורה מסודרת וישמור את התוצאה האפשרית."
                 self.send_json(202, {"stopping": True, "message": "בקשת העצירה התקבלה."})
             elif path == "/api/chat":
-                model_id=str(body.get("model_id",""))
-                prompt=str(body.get("message","")).strip()
+                model_id = str(body.get("model_id", ""))
+                prompt = str(body.get("message", "")).strip()
                 if not prompt: raise ValueError("יש לכתוב הודעה.")
-                answer=generate(model_id,prompt,body.get("max_tokens",160),body.get("temperature",0.8),body.get("top_p",0.9))
                 history_file = CHATS / (safe_name(model_id) + ".jsonl")
+                previous = []
+                if history_file.exists():
+                    for line in history_file.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]:
+                        try:
+                            item = json.loads(line)
+                            if item.get("role") in ("user", "assistant") and isinstance(item.get("content"), str):
+                                previous.append(item)
+                        except (json.JSONDecodeError, AttributeError):
+                            continue
+                messages = previous[-20:] + [{"role": "user", "content": prompt}]
+                if model_id.startswith(("external-", "adapter-")):
+                    answer = external_runtime.generate(model_id, prompt, body.get("max_tokens",160), body.get("temperature",0.8), body.get("top_p",0.9), messages=messages)
+                else:
+                    transcript = "\\n".join(("משתמש: " if x["role"] == "user" else "עוזר: ") + x["content"] for x in messages)
+                    answer = generate(model_id, transcript + "\\nעוזר:", body.get("max_tokens",160), body.get("temperature",0.8), body.get("top_p",0.9))
                 stamp = datetime.datetime.now().isoformat(timespec="seconds")
                 with history_file.open("a", encoding="utf-8") as chat_file:
-                    chat_file.write(json.dumps({"role":"user","content":prompt,"timestamp":stamp}, ensure_ascii=False) + "\n")
-                    chat_file.write(json.dumps({"role":"assistant","content":answer,"timestamp":stamp}, ensure_ascii=False) + "\n")
-                self.send_json(200,{"answer":answer,"notice":"היסטוריית השיחה נשמרת מקומית. איכות התשובה תלויה במודל שנבחר."})
+                    chat_file.write(json.dumps({"role":"user","content":prompt,"timestamp":stamp}, ensure_ascii=False) + "\\n")
+                    chat_file.write(json.dumps({"role":"assistant","content":answer,"timestamp":stamp}, ensure_ascii=False) + "\\n")
+                self.send_json(200,{"answer":answer,"notice":"ההקשר האחרון של השיחה מועבר למודל ונשמר מקומית. איכות התשובה תלויה במודל שנבחר."})
             else:
                 self.send_json(404,{"error":"Not found"})
         except Exception as exc:
