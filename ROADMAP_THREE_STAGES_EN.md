@@ -44,7 +44,7 @@ This document defines the completion plan in three development stages. The targe
 3. Improve LoRA/PEFT compatibility checks, memory handling, save/reload, and resume where supported.
 4. Add separate conversations using conversation IDs, create/delete operations, token-count context windows, and each model's chat template.
 5. Add streaming, stop sequences, error handling, and reliable history persistence.
-6. Add a model/version registry with metadata, checksums, import/export, duplication, and backups.
+6. Add a model/version registry with metadata, SHA-256 manifests, registration of existing local Transformers folders, native Scratch ZIP export, duplication, and safe deletion. Full backup/restore remains future work.
 7. Support GGUF only for models and architectures with a verified conversion path. TinyGPT-BPE is not directly GGUF-convertible.
 
 ## Stage 3 – Evaluation, data acquisition, and product completion
