@@ -75,7 +75,7 @@ def status_payload():
     except Exception:
         memory = {"available_mb": None, "total_mb": None}
     return {
-        "app_version": "0.3.0", "python": sys.version.split()[0],
+        "app_version": "0.4.0", "python": sys.version.split()[0],
         "host": HOST, "port": PORT, "offline_mode": True,
         "dataset_files": len(files), "dataset_characters": total_chars,
         "torch": {"available": torch is not None, "version": getattr(torch, "__version__", None) if torch else None},
@@ -202,10 +202,12 @@ def train_worker(config):
                             "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
                             "vocab_size": len(vocab)}, outdir / "checkpoint.pt")
         model.eval()
+        if completed_steps == 0:
+            raise RuntimeError("האימון נעצר לפני שבוצע צעד אימון כלשהו.")
         torch.save({"state_dict": model.state_dict(), "optimizer_state": optimizer.state_dict(),
                     "global_step": start_step + completed_steps, "tokenizer": tokenizer,
                     "config": {"embedding_dim": width, "block_size": block, "layers": layers, "heads": heads, "model_name": model_id},
-                    "vocab_size": len(chars)}, outdir / "checkpoint.pt")
+                    "vocab_size": len(vocab)}, outdir / "checkpoint.pt")
         (outdir / "model.json").write_text(json.dumps({"model_id": model_id, "architecture": "TinyGPT-BPE", "language": "hebrew", "created": datetime.datetime.now().isoformat(timespec="seconds"), "training_steps": start_step + completed_steps, "final_loss": float(loss.item()), "validation_loss": validation_loss, "config": {"embedding_dim": width, "block_size": block, "layers": layers}, "warning": "Experimental tiny model; not a production assistant."}, ensure_ascii=False, indent=2), encoding="utf-8")
         stopped = STOP_EVENT.is_set()
         with TRAIN_LOCK:
@@ -272,7 +274,7 @@ def generate(model_id, prompt, max_tokens=160):
     return bpe.decode(generated_ids, tokenizer) if tokenizer else "".join(vocab[i] for i in generated_ids)
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "LocalAIStudio/0.3"
+    server_version = "LocalAIStudio/0.4"
     def log_message(self, fmt, *args):
         with (LOGS / "server.log").open("a", encoding="utf-8") as f:
             f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} {fmt % args}\n")
@@ -370,7 +372,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400,{"error":str(exc)})
 
 if __name__ == "__main__":
-    print("Local AI Studio 0.3.0")
+    print("Local AI Studio 0.4.0")
     print(f"Open http://{HOST}:{PORT}")
     try:
         ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
