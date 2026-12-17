@@ -364,7 +364,7 @@ def train_lora_sft(model_id, dataset_paths, adapter_name, steps=100, sequence_le
                 model.train()
             metric = {"step": step, "train_loss": round(last_loss, 6), "validation_loss": round(validation_loss, 6) if validation_loss is not None else None, "timestamp": datetime.datetime.now().isoformat(timespec="seconds"), "objective": "assistant_tokens_only"}
             with history_path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(metric, ensure_ascii=False) + "\\n")
+                handle.write(json.dumps(metric, ensure_ascii=False) + "\n")
             if progress_callback:
                 progress_callback(step, total_steps, last_loss, validation_loss, math.exp(min(validation_loss, 20)) if validation_loss is not None else None)
     if completed == 0:
