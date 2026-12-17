@@ -87,7 +87,7 @@ footer{font-size:12px;color:#748094;padding:12px 2px}
 <section class="card" style="margin-bottom:14px">
 <h2>7. שיחה עם מודל מקומי</h2><p class="muted">בחר מודל, קבע אורך וסגנון תשובה, ונהל שיחה עם שמירת ההקשר האחרון. מודל זעיר שאומן על מעט נתונים אינו עוזר שיחה איכותי.</p>
 <label for="chatModel">מודל</label><select id="chatModel"><option value="">בחר מודל</option></select>
-<div id="chatlog" class="chatlog" aria-live="polite">השיחה תופיע כאן.</div>
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="newChatBtn" class="secondary">שיחה חדשה</button><span class="muted">ההיסטוריה נשמרת מקומית לפי מודל.</span></div><div id="chatlog" class="chatlog" aria-live="polite">השיחה תופיע כאן.</div>
 <label for="replyLength">אורך תשובה</label><select id="replyLength"><option value="80">קצרה</option><option value="160" selected>רגילה</option><option value="240">מפורטת</option></select>
 <label for="replyStyle">סגנון תשובה</label><select id="replyStyle"><option value="default">רגיל</option><option value="simple">פשוט וברור</option><option value="steps">שלבים ממוספרים</option><option value="bullets">נקודות קצרות</option><option value="formal">רשמי ומדויק</option></select>
 <label for="temperature">Temperature (0.1–2.0)</label><input id="temperature" type="number" min="0.1" max="2" step="0.1" value="0.8">
@@ -129,6 +129,7 @@ $('resumeModel').onchange=async()=>{try{const m=await api('/api/models');const x
 async function poll(){await refresh();try{const t=await api('/api/training');if(t.running)setTimeout(poll,2500)}catch(e){}}
 async function loadChatHistory(){const model_id=$('chatModel').value;if(!model_id)return;try{const h=await api('/api/chat-history?model_id='+encodeURIComponent(model_id));$('chatlog').replaceChildren();if(!h.items.length){$('chatlog').textContent='אין עדיין היסטוריית שיחה למודל זה.';return}h.items.forEach(x=>addChat(x.role==='user'?'אתה':'המודל',x.content))}catch(e){$('chatNotice').textContent=e.message}}
 $('chatModel').onchange=loadChatHistory;
+$('newChatBtn').onclick=async()=>{const model_id=$('chatModel').value;if(!model_id){$('chatNotice').textContent='בחר מודל.';return}if(!confirm('לפתוח שיחה חדשה? ההיסטוריה המקומית של המודל תימחק.'))return;try{await api('/api/chat-clear',{model_id});$('chatlog').replaceChildren();$('chatlog').textContent='שיחה חדשה.';$('chatNotice').textContent='נפתחה שיחה חדשה.'}catch(e){$('chatNotice').textContent=e.message}};
 $('sendBtn').onclick=async()=>{const message=$('message').value.trim(),model_id=$('chatModel').value;if(!model_id||!message){$('chatNotice').textContent='בחר מודל וכתוב הודעה.';return}
  $('sendBtn').disabled=true;addChat('אתה',message);$('message').value='';$('chatNotice').textContent='המודל מייצר תשובה…';try{const r=await api('/api/chat',{model_id,message,max_tokens:Number($('replyLength').value),style:$('replyStyle').value,temperature:Number($('temperature').value),top_p:Number($('topP').value)});addChat('המודל',r.answer||'');$('chatNotice').textContent=r.notice}catch(e){$('chatNotice').textContent=e.message}finally{$('sendBtn').disabled=false}};
 refresh();setInterval(refresh,8000);
