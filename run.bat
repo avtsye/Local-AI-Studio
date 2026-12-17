@@ -14,18 +14,20 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if exist ".venv\Scripts\python.exe" (
-  ".venv\Scripts\python.exe" -c "import sys; sys.exit(0 if sys.version_info[:2] == (3,13) else 1)"
-  if errorlevel 1 (
-    echo The project .venv uses a different Python version.
-    echo Delete the project .venv folder and run install_scratch.bat again.
-    pause
-    exit /b 1
-  )
-  ".venv\Scripts\python.exe" app\server.py
-) else (
-  py -3.13 app\server.py
+if not exist ".venv\Scripts\python.exe" (
+  echo Project environment is not installed yet.
+  echo Run install_scratch.bat first, then run this file again.
+  pause
+  exit /b 1
 )
+".venv\Scripts\python.exe" -c "import sys; sys.exit(0 if sys.version_info[:2] == (3,13) else 1)"
+if errorlevel 1 (
+  echo The project .venv uses a different Python version.
+  echo Delete only the project .venv folder and run install_scratch.bat again.
+  pause
+  exit /b 1
+)
+".venv\Scripts\python.exe" app\server.py
 if errorlevel 1 (
   echo.
   echo Local AI Studio stopped with an error.
