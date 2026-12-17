@@ -125,6 +125,7 @@ def train_worker(config):
         model_id = safe_name(config.get("model_name", "hebrew-scratch")) + "-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         outdir = MODELS / model_id
         outdir.mkdir(parents=True, exist_ok=False)
+        history_path = outdir / "training-history.jsonl"
         class TinyGPT(torch.nn.Module):
             def __init__(self):
                 super().__init__()
@@ -187,8 +188,11 @@ def train_worker(config):
                     _, vloss = model(vx, vy)
                     validation_loss = round(float(vloss.item()), 4)
                 model.train()
+                metric = {"step": start_step + step, "train_loss": round(float(loss.item()), 6), "validation_loss": validation_loss, "timestamp": datetime.datetime.now().isoformat(timespec="seconds")}
+                with history_path.open("a", encoding="utf-8") as history_file:
+                    history_file.write(json.dumps(metric, ensure_ascii=False) + "\n")
                 with TRAIN_LOCK:
-                    TRAIN_STATE.update({"step": step, "loss": round(float(loss.item()), 4), "validation_loss": validation_loss, "message": f"מאמן מודל זעיר: שלב {step} מתוך {steps}", "model_id": model_id})
+                    TRAIN_STATE.update({"step": step, "loss": metric["train_loss"], "validation_loss": validation_loss, "message": f"מאמן מודל זעיר: שלב {step} מתוך {steps}", "model_id": model_id})
             if step % 50 == 0 or step == steps or STOP_EVENT.is_set():
                 torch.save({"state_dict": model.state_dict(), "optimizer_state": optimizer.state_dict(),
                             "global_step": global_step, "chars": chars,
@@ -296,6 +300,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"items":items})
         elif path == "/api/training":
             self.send_json(200, dict(TRAIN_STATE))
+        elif path == "/api/training-history":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            model_id = safe_name(query.get("model_id", [""])[0])
+            history_path = MODELS / model_id / "training-history.jsonl"
+            records = []
+            if history_path.exists():
+                for line in history_path.read_text(encoding="utf-8", errors="replace").splitlines()[-200:]:
+                    try:
+                        records.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        pass
+            self.send_json(200, {"items": records})
         else:
             self.send_json(404, {"error":"Not found"})
     def do_POST(self):
