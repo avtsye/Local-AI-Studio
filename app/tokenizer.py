@@ -7,6 +7,7 @@ def train(text, vocab_size=512):
     # Start with Unicode characters; merge frequent adjacent pairs.
     tokens = list(text)
     merges = []
+    symbols = set(text)
     target = max(32, min(int(vocab_size), 2048))
     while len(set(tokens)) < target:
         counts = {}
@@ -29,7 +30,7 @@ def train(text, vocab_size=512):
                 out.append(tokens[i])
                 i += 1
         tokens = out
-    vocab = sorted(set(tokens) | set(text))
+    vocab = sorted(symbols)
     return {"version": 1, "vocab": vocab, "merges": merges}
 
 def encode(text, tokenizer):
